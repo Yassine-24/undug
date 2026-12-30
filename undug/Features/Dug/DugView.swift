@@ -84,7 +84,7 @@ struct DugView: View {
                         .font(.title3)
                         .foregroundStyle(Palette.ivory)
                 }
-                .accessibilityLabel("Settings")
+                .accessibilityLabel("You")
             }
 
             searchBar
@@ -404,6 +404,11 @@ struct DugView: View {
                             Text(playing && model.playback.isPlaying ? "now playing" : artist.name)
                                 .font(.caption)
                                 .foregroundStyle(Palette.ivory.opacity(0.86))
+                            if let release = ReleaseLabel.text(for: track.plannedReleaseDate) {
+                                Text(release)
+                                    .font(.caption2)
+                                    .foregroundStyle(Palette.ivory.opacity(0.78))
+                            }
                         }
                         .padding(.horizontal, 12)
                         .padding(.bottom, 10)
@@ -445,6 +450,11 @@ struct DugView: View {
                     Button(artist.name) { selectedArtist = artist }
                         .font(.caption)
                         .foregroundStyle(Palette.ivoryMuted)
+                    if let release = ReleaseLabel.text(for: track.plannedReleaseDate) {
+                        Text(release)
+                            .font(.caption2)
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
                 }
                 Spacer()
                 Button {

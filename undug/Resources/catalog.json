@@ -295,6 +295,66 @@
       "weeklyListeners": 8,
       "verified": true,
       "artwork": "low-atlas-profile.jpg"
+    },
+    {
+      "id": "nia-calder",
+      "name": "Nia Calder",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-square-profile.jpg"
+    },
+    {
+      "id": "hana-ito",
+      "name": "Hana Ito",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-tall-profile.jpg"
+    },
+    {
+      "id": "sol-rivera",
+      "name": "Sol Rivera",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-wide-profile.jpg"
+    },
+    {
+      "id": "ellis-ward",
+      "name": "Ellis Ward",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-offcenter-profile.jpg"
+    },
+    {
+      "id": "priya-shah",
+      "name": "Priya Shah",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-tiny-profile.jpg"
     }
   ],
   "tracks": [
@@ -1457,6 +1517,198 @@
         "AU"
       ],
       "excerptStartSeconds": 6.0
+    },
+    {
+      "id": "nia-calder-close-harmony",
+      "artistId": "nia-calder",
+      "title": "Close Harmony",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "mira-vale-porch-light-cipher.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "hana-ito-north-window",
+      "artistId": "hana-ito",
+      "title": "North Window",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "lumen-grey-after-hours-key.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "sol-rivera-roof-light",
+      "artistId": "sol-rivera",
+      "title": "Roof Light",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "paper-lantern-tape-hiss.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "ellis-ward-side-door",
+      "artistId": "ellis-ward",
+      "title": "Side Door",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "northline-night-bus.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "priya-shah-small-print",
+      "artistId": "priya-shah",
+      "title": "Small Print",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "ada-sol-open-window.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "june-harbor-night-signal",
+      "artistId": "june-harbor",
+      "title": "Night Signal",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-01-12",
+      "releaseURL": null,
+      "clip": "june-harbor-open-space.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "copper-hour-last-light",
+      "artistId": "copper-hour",
+      "title": "Last Light",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": "2026-12-20",
+      "releaseURL": null,
+      "clip": "copper-hour-unhurried.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "low-atlas-old-static",
+      "artistId": "low-atlas",
+      "title": "Old Static",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": "2024-03-08",
+      "releaseURL": null,
+      "clip": "low-atlas-sparse-rhyme.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
     }
   ]
 }

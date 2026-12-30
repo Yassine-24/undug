@@ -62,9 +62,16 @@ struct ArtistProfileView: View {
                                     Text(track.title)
                                         .font(.headline)
                                         .foregroundStyle(Palette.ivory)
-                                    Text(label(for: track))
-                                        .font(.caption)
-                                        .foregroundStyle(Palette.ivoryMuted)
+                                    HStack(spacing: 6) {
+                                        Text(label(for: track))
+                                            .font(.caption)
+                                            .foregroundStyle(Palette.ivoryMuted)
+                                        if let release = ReleaseLabel.text(for: track.plannedReleaseDate) {
+                                            Text(release)
+                                                .font(.caption)
+                                                .foregroundStyle(Palette.ivoryMuted)
+                                        }
+                                    }
                                 }
                                 Spacer()
                                 Button(model.isSaved(track) ? "Dug" : "Dig") {

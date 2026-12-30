@@ -28,6 +28,8 @@ final class LocalStore {
         static let crateDecisions = "undug.crateDecisions"
         static let crateDecisionDay = "undug.crateDecisionDay"
         static let artistVisits = "undug.artistVisits"
+        static let earlyFinds = "undug.earlyFinds"
+        static let notifications = "undug.notifications"
     }
 
     func loadProfile() -> ListenerProfile {
@@ -200,13 +202,29 @@ final class LocalStore {
         encode(visits, key: Key.artistVisits)
     }
 
+    func loadEarlyFinds() -> Set<String> {
+        Set(decode([String].self, key: Key.earlyFinds) ?? [])
+    }
+
+    func saveEarlyFinds(_ ids: Set<String>) {
+        encode(Array(ids), key: Key.earlyFinds)
+    }
+
+    func loadNotificationsEnabled() -> Bool {
+        defaults.bool(forKey: Key.notifications)
+    }
+
+    func saveNotificationsEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Key.notifications)
+    }
+
     func resetAll() {
         [
             Key.profile, Key.saved, Key.follows, Key.blocked, Key.daily, Key.listens,
             Key.skips, Key.submissions, Key.reports, Key.hidden, Key.publishedTracks,
             Key.publishedArtists, Key.analytics, Key.firstListens, Key.heard, Key.crateOpened,
             Key.swipeHint, Key.crateHistory, Key.digDays, Key.crateDecisions, Key.crateDecisionDay,
-            Key.artistVisits
+            Key.artistVisits, Key.earlyFinds, Key.notifications
         ].forEach { defaults.removeObject(forKey: $0) }
     }
 

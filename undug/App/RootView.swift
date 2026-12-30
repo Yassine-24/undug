@@ -95,7 +95,13 @@ struct MainTabView: View {
         }
         .background(Palette.charcoal.ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
-            SettingsView()
+            YouView()
+        }
+        .sheet(isPresented: Binding(
+            get: { model.pendingYou },
+            set: { model.pendingYou = $0 }
+        )) {
+            YouView()
         }
         .sheet(isPresented: Binding(
             get: { model.pendingStudio },

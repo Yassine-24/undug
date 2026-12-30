@@ -135,11 +135,14 @@ struct TodayView: View {
 
     private var crate: some View {
         GeometryReader { geo in
-            let width = min(geo.size.width - 16, 400)
             VStack(spacing: 4) {
                 header
-                ZStack {
-                    stack
+                GeometryReader { stackGeo in
+                    let size = cardSize(in: stackGeo.size)
+                    let leftover = max(0, stackGeo.size.height - size.height)
+                    let topInset = max(24, leftover * 0.32)
+                    ZStack {
+                    stack(cardSize: size)
                         .scaleEffect(stackStartPose ? settleScale : 1)
                         .offset(stackStartPose ? settleOffset : .zero)
                         .rotationEffect(.degrees(stackStartPose ? 6 : 0))
@@ -171,9 +174,12 @@ struct TodayView: View {
                             .zIndex(8)
                     }
                 }
-                .frame(maxWidth: width, maxHeight: .infinity, alignment: .bottom)
-                .onAppear { cardWidth = width }
-                .onChange(of: width) { _, next in cardWidth = next }
+                    .frame(width: size.width, height: size.height)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, topInset)
+                    .onAppear { cardWidth = size.width }
+                    .onChange(of: size.width) { _, next in cardWidth = next }
+                }
 
                 controlPill
                     .opacity(crateOpening ? 0 : 1)
@@ -310,7 +316,7 @@ struct TodayView: View {
                         .font(.title3)
                         .foregroundStyle(Palette.ivory)
                 }
-                .accessibilityLabel("Settings")
+                .accessibilityLabel("You")
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
@@ -362,27 +368,48 @@ struct TodayView: View {
         }
     }
 
-    private var stack: some View {
+    private func cardSize(in available: CGSize) -> CGSize {
+        let sideMargin: CGFloat = 16
+        let fanReserve: CGFloat = 28
+        let vinylRoom: CGFloat = 24
+        let maxWidth = max(180, available.width - sideMargin * 2 - fanReserve)
+        let maxHeight = max(240, available.height - vinylRoom)
+        var width = min(maxWidth, maxHeight * 3 / 4)
+        var height = width * 4 / 3
+        if height > maxHeight {
+            height = maxHeight
+            width = height * 3 / 4
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    private func stack(cardSize: CGSize) -> some View {
         let cards = Array(model.crateStack.prefix(3))
         return ZStack {
             ForEach(Array(cards.enumerated()).reversed(), id: \.element.id) { index, track in
                 if let artist = model.artist(for: track) {
                     let isTop = index == 0
                     sleeveCard(track: track, artist: artist, isTop: isTop)
-                        .scaleEffect(isTop ? 1 : (index == 1 ? 0.96 : 0.92))
-                        .offset(y: isTop ? 0 : (index == 1 ? -26 : -46))
-                        .opacity(stackStartPose && !isTop ? 0 : (isTop ? 1 : (index == 1 ? 0.88 : 0.62)))
+                        .frame(width: cardSize.width, height: cardSize.height)
+                        .scaleEffect(isTop ? 1 : (index == 1 ? 0.93 : 0.86))
+                        .offset(
+                            x: isTop ? 0 : (index == 1 ? 28 : 48),
+                            y: isTop ? 0 : (index == 1 ? -16 : -28)
+                        )
+                        .rotationEffect(.degrees(isTop ? 0 : (index == 1 ? 6 : 11)))
+                        .opacity(stackStartPose && !isTop ? 0 : (isTop ? 1 : (index == 1 ? 0.72 : 0.46)))
                         .zIndex(Double(cards.count - index))
                         .allowsHitTesting(isTop)
                 }
             }
 
             if let flying, let artist = model.artist(for: flying.track) {
-                RecordSleeveView(
+                TallSleeveView(
                     sleeve: model.sleeveArt(for: flying.track),
                     title: flying.track.title,
                     artistName: artist.name,
                     genre: flying.track.crateGenreLabel,
+                    releaseLabel: ReleaseLabel.text(for: flying.track.plannedReleaseDate),
                     explicit: flying.track.explicit,
                     progress: 0,
                     isPlaying: false,
@@ -393,6 +420,7 @@ struct TodayView: View {
                     onArtistTap: nil,
                     onScrub: nil
                 )
+                .frame(width: cardSize.width, height: cardSize.height)
                 .offset(flying.offset)
                 .rotationEffect(.degrees(flying.offset.width / 18))
                 .transition(.identity)
@@ -400,7 +428,8 @@ struct TodayView: View {
                 .allowsHitTesting(false)
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(width: cardSize.width, height: cardSize.height)
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: cards.map(\.id))
         .accessibilityElement(children: .contain)
     }
 
@@ -414,11 +443,12 @@ struct TodayView: View {
             if playing { return 0.55 }
             return 0
         }()
-        return RecordSleeveView(
+        return TallSleeveView(
             sleeve: model.sleeveArt(for: track),
             title: track.title,
             artistName: artist.name,
             genre: track.crateGenreLabel,
+            releaseLabel: ReleaseLabel.text(for: track.plannedReleaseDate),
             explicit: track.explicit,
             progress: isTop ? progress : 0,
             isPlaying: isTop && playing,
@@ -426,7 +456,7 @@ struct TodayView: View {
             stampOpacity: isTop ? dugProgress : 0,
             showsChrome: isTop && (!crateOpening || chromeRevealed),
             scrubEnabled: isTop,
-            cornerRadius: stackStartPose && isTop ? 16.2 : 22,
+            cornerRadius: stackStartPose && isTop ? 16.2 : 28,
             onArtistTap: { showArtist = true },
             onScrub: { value, active in
                 model.playback.setScrubbing(active)

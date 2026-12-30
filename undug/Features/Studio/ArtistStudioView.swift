@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ArtistStudioView: View {
@@ -10,7 +12,9 @@ struct ArtistStudioView: View {
     @State private var descriptors: Set<String> = []
     @State private var explicit = false
     @State private var unreleased = true
-    @State private var planned = ""
+    @State private var hasReleaseDate = false
+    @State private var releaseDate = Date()
+    @State private var coverItem: PhotosPickerItem?
     @State private var contributors = ""
     @State private var samples = "None"
     @State private var rights = false
@@ -44,6 +48,51 @@ struct ArtistStudioView: View {
                     .font(.footnote)
             }
 
+            Section("Cover for this track") {
+                Text("Upload a cover for the track you are submitting. Each track can have its own image.")
+                    .font(.footnote)
+                PhotosPicker(selection: $coverItem, matching: .images) {
+                    Label(artworkName.isEmpty ? "Upload cover image" : "Replace cover image", systemImage: "photo")
+                }
+                .accessibilityIdentifier("uploadTrackCover")
+                if !artworkName.isEmpty {
+                    SleeveImage(artworkName: artworkName, cornerRadius: 12, monogram: "CV")
+                        .frame(width: 92, height: 92)
+                    Button("Remove cover", role: .destructive) {
+                        artworkName = ""
+                        coverItem = nil
+                    }
+                }
+                Picker("Or use a sample cover", selection: $artworkName) {
+                    Text("None").tag("")
+                    Text("Second Floor Static").tag("mira-vale-second-floor-static-cover.jpg")
+                    Text("Unhurried").tag("copper-hour-unhurried-cover.jpg")
+                    Text("After Hours Key").tag("lumen-grey-after-hours-key-cover.jpg")
+                }
+                Text(artworkName.isEmpty
+                     ? "No cover yet. The sleeve will use your profile photo, or the undug placeholder if you have not added one."
+                     : "This cover is saved with this track only.")
+                    .font(.footnote)
+            }
+
+            Section("Release date") {
+                Toggle("Unreleased / no date", isOn: Binding(
+                    get: { !hasReleaseDate },
+                    set: { noDate in
+                        hasReleaseDate = !noDate
+                        unreleased = noDate || releaseDate > Date()
+                    }
+                ))
+                if hasReleaseDate {
+                    DatePicker("Release date", selection: $releaseDate, displayedComponents: .date)
+                        .onChange(of: releaseDate) { _, next in
+                            unreleased = next > Date()
+                        }
+                }
+                Text("Leave this off if the track has no date. Listeners see nothing on the card until you add one.")
+                    .font(.footnote)
+            }
+
             Section("Excerpt") {
                 Text("Pilot clips are about 30 seconds. Sample data uses generated placeholder audio, never streaming-service files.")
                     .font(.footnote)
@@ -62,14 +111,6 @@ struct ArtistStudioView: View {
                 Button("Preview from this point") {
                     previewClip()
                 }
-                Picker("Cover art", selection: $artworkName) {
-                    Text("None").tag("")
-                    Text("Second Floor Static").tag("mira-vale-second-floor-static-cover.jpg")
-                    Text("Unhurried").tag("copper-hour-unhurried-cover.jpg")
-                    Text("After Hours Key").tag("lumen-grey-after-hours-key-cover.jpg")
-                }
-                Text("Optional. A released track uses this as its album or single cover.")
-                    .font(.footnote)
             }
 
             Section("Sleeve preview") {
@@ -111,10 +152,6 @@ struct ArtistStudioView: View {
                     ))
                 }
                 Toggle("Explicit language", isOn: $explicit)
-                Toggle("Unreleased", isOn: $unreleased)
-                if unreleased {
-                    TextField("Planned date (optional)", text: $planned)
-                }
             }
 
             Section("Rights attestation") {
@@ -194,6 +231,24 @@ struct ArtistStudioView: View {
                 profilePhotoName = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.artwork ?? ""
             }
         }
+        .onChange(of: coverItem) { _, item in
+            Task { await importCover(item) }
+        }
+    }
+
+    private func importCover(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data),
+              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
+        let name = "cover-\(UUID().uuidString).jpg"
+        let url = MediaLibrary.documentsDirectory().appendingPathComponent(name)
+        do {
+            try jpeg.write(to: url, options: .atomic)
+            artworkName = name
+        } catch {
+            message = "That cover could not be saved."
+        }
     }
 
     private var previewSleeve: SleeveArt {
@@ -215,11 +270,12 @@ struct ArtistStudioView: View {
     }
 
     private var sleevePreview: some View {
-        RecordSleeveView(
+        TallSleeveView(
             sleeve: previewSleeve,
             title: title.isEmpty ? "Untitled track" : title,
             artistName: model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.name ?? "Vela Room",
             genre: primary == .rap ? "Rap" : primary.title,
+            releaseLabel: hasReleaseDate ? ReleaseLabel.text(for: ReleaseLabel.stamp(releaseDate)) : nil,
             explicit: explicit,
             progress: 0.35,
             isPlaying: false,
@@ -230,7 +286,7 @@ struct ArtistStudioView: View {
             onArtistTap: nil,
             onScrub: nil
         )
-        .frame(height: 300)
+        .frame(height: 420)
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("studioSleevePreview")
     }
@@ -248,8 +304,8 @@ struct ArtistStudioView: View {
             secondaryGenre: secondary,
             descriptors: Array(descriptors),
             explicit: explicit,
-            unreleased: unreleased,
-            plannedReleaseDate: planned.isEmpty ? nil : planned,
+            unreleased: !hasReleaseDate || releaseDate > Date(),
+            plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
             bio: bio,
             rightsAttested: rights,
             contributors: contributors,
@@ -279,7 +335,7 @@ struct ArtistStudioView: View {
             descriptors: Array(descriptors),
             explicit: explicit,
             unreleased: unreleased,
-            plannedReleaseDate: nil,
+            plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
             releaseURL: nil,
             clip: clipName,
             durationSeconds: 30,

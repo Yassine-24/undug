@@ -35,6 +35,9 @@ final class AppModel {
     var launchWordmarkPresented = false
     var launchWordmarkAtHeader = false
     var artistVisits: [String: [String]] = [:]
+    var earlyFindArtistIDs: Set<String> = []
+    var notificationsEnabled = false
+    var pendingYou = false
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -68,6 +71,8 @@ final class AppModel {
         self.crateHistory = store.loadCrateHistory()
         self.digDays = store.loadDigDays()
         self.artistVisits = store.loadArtistVisits()
+        self.earlyFindArtistIDs = store.loadEarlyFinds()
+        self.notificationsEnabled = store.loadNotificationsEnabled()
         self.crateDecisions = store.loadCrateDecisions(for: DayKey.make())
         self.catalog = (try? catalogService.loadCatalog()) ?? CatalogFile(artists: [], tracks: [])
         playback.onClipFinished = { [weak self] in
@@ -173,14 +178,16 @@ final class AppModel {
     func sleeveArt(for track: Track) -> SleeveArt {
         let artist = artist(for: track)
         let monogram = Self.monogram(artist?.name ?? track.title)
-        if let cover = track.coverArt, !cover.isEmpty, MediaLibrary.artwork(named: cover) != nil {
-            return SleeveArt(fill: .image(cover), seed: track.id, monogram: monogram, profileStyled: false)
-        }
-        if let artist, !artist.artwork.isEmpty, MediaLibrary.artwork(named: artist.artwork) != nil {
-            return SleeveArt(fill: .image(artist.artwork), seed: artist.id, monogram: monogram, profileStyled: true)
-        }
-        let seed = "\(artist?.name ?? "")|\(track.id)"
-        return SleeveArt(fill: .placeholder, seed: seed, monogram: monogram, profileStyled: false)
+        let cover = track.coverArt
+        let profileName = artist?.artwork
+        return SleeveChoice.art(
+            coverName: cover,
+            coverAvailable: cover.flatMap { MediaLibrary.artwork(named: $0) } != nil,
+            profileName: profileName,
+            profileAvailable: profileName.flatMap { MediaLibrary.artwork(named: $0) } != nil,
+            seed: cover?.isEmpty == false ? track.id : "\(artist?.name ?? "")|\(track.id)",
+            monogram: monogram
+        )
     }
 
     func profileArt(for artist: Artist) -> SleeveArt {
@@ -378,6 +385,7 @@ final class AppModel {
         recordDigDay()
         analytics.log(AnalyticsName.save, properties: ["trackID": track.id, "artistID": track.artistId])
         recordFirstListen(for: track, reason: "save")
+        recordEarlyFindIfNeeded(track)
         store.saveSaved(saved)
     }
 
@@ -680,6 +688,83 @@ final class AppModel {
         persistProfile()
     }
 
+    func setFavoriteGenres(_ genres: [Genre]) {
+        profile.favoriteGenres = Genre.allCases.filter { genres.contains($0) }
+        persistProfile()
+    }
+
+    func setNotificationsEnabled(_ enabled: Bool) {
+        notificationsEnabled = enabled
+        store.saveNotificationsEnabled(enabled)
+    }
+
+    var followedArtists: [Artist] {
+        catalog.artists.filter { follows.contains($0.id) && !blocked.contains($0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    var mostDugArtists: [DugArtistCount] {
+        var counts: [String: Int] = [:]
+        for record in saved {
+            guard let track = tracksByID[record.trackID] else { continue }
+            counts[track.artistId, default: 0] += 1
+        }
+        return counts.compactMap { id, count in
+            guard let artist = artistsByID[id] else { return nil }
+            return DugArtistCount(artist: artist, count: count)
+        }
+        .sorted {
+            if $0.count != $1.count { return $0.count > $1.count }
+            return $0.artist.name.localizedCaseInsensitiveCompare($1.artist.name) == .orderedAscending
+        }
+        .prefix(5)
+        .map { $0 }
+    }
+
+    var earlyFindArtists: [Artist] {
+        earlyFindArtistIDs.compactMap { artistsByID[$0] }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    var tasteShift: [TasteWeek] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        return (0..<4).map { offset in
+            let end = calendar.date(byAdding: .day, value: -(offset * 7), to: today) ?? today
+            let start = calendar.date(byAdding: .day, value: -6, to: end) ?? end
+            var counts: [Genre: Int] = [:]
+            for record in saved {
+                let day = calendar.startOfDay(for: record.savedAt)
+                guard day >= start, day <= end, let track = tracksByID[record.trackID] else { continue }
+                if let genre = Genre.parse(track.primaryGenre) {
+                    counts[genre, default: 0] += 1
+                }
+            }
+            let total = counts.values.reduce(0, +)
+            let bars = Genre.allCases.compactMap { genre -> TasteBar? in
+                guard let count = counts[genre], total > 0 else { return nil }
+                return TasteBar(genre: genre, share: CGFloat(count) / CGFloat(total))
+            }
+            let leading = counts.max { $0.value < $1.value }?.key
+            let label = offset == 0 ? "This week" : "\(offset)w ago"
+            let summary = total == 0 ? "No digs" : (leading.map { "Mostly \($0.title)" } ?? "\(total) dug")
+            return TasteWeek(
+                id: DayKey.make(start),
+                label: label,
+                summary: summary,
+                leading: leading,
+                bars: bars
+            )
+        }
+    }
+
+    private func recordEarlyFindIfNeeded(_ track: Track) {
+        guard let artist = artist(for: track), artist.weeklyListeners < 50 else { return }
+        guard !earlyFindArtistIDs.contains(artist.id) else { return }
+        earlyFindArtistIDs.insert(artist.id)
+        store.saveEarlyFinds(earlyFindArtistIDs)
+    }
+
     func resetPilot() {
         playback.stop(resetProgress: true)
         store.resetAll()
@@ -698,6 +783,8 @@ final class AppModel {
         digDays = []
         crateDecisions = []
         artistVisits = [:]
+        earlyFindArtistIDs = []
+        notificationsEnabled = false
         showCrateFinish = false
         playAllActive = false
         playAllQueue = []
@@ -917,6 +1004,8 @@ final class AppModel {
             digDays = []
             crateDecisions = []
             artistVisits = [:]
+            earlyFindArtistIDs = []
+            notificationsEnabled = false
             playAllActive = false
             playAllQueue = []
             catalogService.reloadFromDisk()
@@ -945,8 +1034,20 @@ final class AppModel {
                 "night-orchard-afterclub",
                 "paper-lantern-tape-hiss"
             ]
-            saved = seedIDs.map { SavedRecord(trackID: $0, savedAt: Date().addingTimeInterval(-3600), lastRevisitedAt: nil) }
+            saved = seedIDs.enumerated().map { index, id in
+                SavedRecord(
+                    trackID: id,
+                    savedAt: Date().addingTimeInterval(-Double(index) * 4 * 24 * 60 * 60),
+                    lastRevisitedAt: nil
+                )
+            }
             store.saveSaved(saved)
+            follows.formUnion(["mira-vale", "lumen-grey", "june-harbor"])
+            store.saveFollows(follows)
+            for id in ["mira-vale", "june-harbor", "paper-lantern"] {
+                earlyFindArtistIDs.insert(id)
+            }
+            store.saveEarlyFinds(earlyFindArtistIDs)
         }
         if let index = args.firstIndex(of: "-undugTab"), args.indices.contains(index + 1) {
             switch args[index + 1] {
@@ -1097,6 +1198,58 @@ final class AppModel {
             showCrateOpen = false
             store.saveCrateOpenedDay(DayKey.make())
         }
+        if args.contains("-undugShowYou") {
+            pendingYou = true
+        }
+        if args.contains("-undugCoverStack") {
+            pinCrate(startingWith: "paper-lantern-tape-hiss")
+            swipeHintSeen = true
+            store.saveSwipeHintSeen(true)
+        }
+        if args.contains("-undugReleaseCard") || args.contains("-undugPhotoFit") {
+            swipeHintSeen = true
+            store.saveSwipeHintSeen(true)
+        }
+        if args.contains("-undugReleaseCard") {
+            pinCrate(startingWith: "june-harbor-night-signal")
+        }
+        if let index = args.firstIndex(of: "-undugPhotoFit"), args.indices.contains(index + 1) {
+            let trackID: String
+            switch args[index + 1] {
+            case "tall": trackID = "hana-ito-north-window"
+            case "wide": trackID = "sol-rivera-roof-light"
+            case "offcenter": trackID = "ellis-ward-side-door"
+            case "tiny": trackID = "priya-shah-small-print"
+            default: trackID = "nia-calder-close-harmony"
+            }
+            pinCrate(startingWith: trackID)
+        }
+    }
+
+    private func pinCrate(startingWith trackID: String) {
+        guard playableTrack(id: trackID) != nil else { return }
+        var ids = [trackID]
+        for track in catalog.tracks where track.id != trackID {
+            guard playableTrack(id: track.id) != nil else { continue }
+            ids.append(track.id)
+            if ids.count == 3 { break }
+        }
+        let set = DailySet(
+            dateKey: DayKey.make(),
+            trackIDs: ids,
+            extraTrackIDs: [],
+            currentIndex: 0,
+            showingExtras: false,
+            recapSeen: false
+        )
+        dailySet = set
+        store.saveDailySet(set)
+        showCrateOpen = false
+        showRecap = false
+        showCrateFinish = false
+        store.saveCrateOpenedDay(DayKey.make())
+        crateDecisions = []
+        persistDecisions()
     }
 }
 
