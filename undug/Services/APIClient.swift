@@ -7,7 +7,7 @@ enum APIConfig {
         if let stored = UserDefaults.standard.string(forKey: defaultsKey), let url = URL(string: stored), !stored.isEmpty {
             return url
         }
-        return URL(string: "http://localhost:8787")!
+        return URL(string: "https://undug-api.onrender.com")!
     }
 
     static func setBaseURL(_ value: String) {

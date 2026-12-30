@@ -21,8 +21,13 @@ const app = Fastify({ logger: true, bodyLimit: 25 * 1024 * 1024 });
 const media = createMediaStore();
 const port = Number(process.env.PORT ?? 8787);
 
+const corsOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 await app.register(cors, {
-  origin: (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(","),
+  origin: corsOrigins,
   credentials: true,
 });
 await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } });

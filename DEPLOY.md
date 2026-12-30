@@ -15,7 +15,7 @@ Do not commit connection strings, `.env` files, or admin passwords.
    - `MEDIA_SIGNING_SECRET` — a long random string
    - `MEDIA_STORE=postgres`
    - `PUBLIC_BASE_URL` — the public Render URL, for signed media links
-   - `CORS_ORIGIN` — the Netlify admin origin
+   - `CORS_ORIGIN` — comma-separated browser origins, trimmed. Example: `https://undugadmin.netlify.app,https://undug-admin.onrender.com,http://localhost:5173`
 7. After the first deploy, run migrations if the build step did not, then seed demo artists and tracks only if you still want sample data:
    - `npm run seed`
 8. Create the first admin from a trusted machine with `DATABASE_URL` set:
@@ -27,11 +27,10 @@ Do not commit connection strings, `.env` files, or admin passwords.
 
 ## Netlify admin
 
-1. Create a Netlify site from `/admin`.
-2. Build command: `npm ci && npm run build`
-3. Publish directory: `dist`
-4. Set `VITE_API_URL` to the Render API URL.
-5. `netlify.toml` already rewrites client routes to `index.html`.
+1. Create a Netlify site from the repository root.
+2. Root `netlify.toml` sets `base = "admin"`, build command `npm ci && npm run build`, and publish directory `dist`.
+3. `[build.environment]` sets `VITE_API_URL` to the Render API URL and `NODE_VERSION` to `22`.
+4. The same file rewrites client routes to `index.html`.
 
 The admin site is not reachable from the iOS app. Only admin accounts can sign in, and the server checks the role.
 
