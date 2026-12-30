@@ -21,12 +21,20 @@ struct DugView: View {
     @Binding var showSettings: Bool
     @State private var filter: Genre?
     @State private var sort: DugSort = .recent
+    @State private var query = ""
+    @State private var showFilters = false
     @State private var selectedArtist: Artist?
+    @State private var openFilterOnAppear = ProcessInfo.processInfo.arguments.contains("-undugShowFilters")
+
+    private var searching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var visibleTracks: [Track] {
         let filtered = model.dugTracks.filter { track in
-            guard let filter else { return true }
-            return track.genres.contains(filter)
+            if let filter, !track.genres.contains(filter) { return false }
+            let artistName = model.artist(for: track)?.name ?? ""
+            return CrateRecapLogic.matches(query, title: track.title, artistName: artistName)
         }
         switch sort {
         case .recent:
@@ -46,8 +54,19 @@ struct DugView: View {
         }
     }
 
+    private var matchingArtists: [Artist] {
+        model.artistsMatching(query)
+    }
+
+    private var filterSummary: String? {
+        var parts: [String] = []
+        if sort != .recent { parts.append(sort.title) }
+        if let filter { parts.append(chipTitle(filter)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Dug")
@@ -68,10 +87,46 @@ struct DugView: View {
                 .accessibilityLabel("Settings")
             }
 
+            searchBar
+
             HStack(spacing: 8) {
-                ForEach(DugSort.allCases) { option in
-                    filterChip(title: option.title, selected: sort == option) { sort = option }
+                Button {
+                    showFilters = true
+                } label: {
+                    Label("Sort & filter", systemImage: "line.3.horizontal.decrease")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.ivory)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("dugSort")
+                .accessibilityLabel("Sort and filter")
+
+                if let filterSummary {
+                    Button {
+                        sort = .recent
+                        filter = nil
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(filterSummary)
+                            Image(systemName: "xmark")
+                                .font(.caption.weight(.bold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.charcoal)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Palette.chartreuse)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear \(filterSummary)")
+                    .accessibilityIdentifier("dugFilterChip")
+                }
+
                 Spacer()
                 Button {
                     if model.playAllActive {
@@ -95,23 +150,17 @@ struct DugView: View {
                 .accessibilityIdentifier("playAllDug")
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    filterChip(title: "All", selected: filter == nil) { filter = nil }
-                    ForEach(Genre.allCases) { genre in
-                        filterChip(title: chipTitle(genre), selected: filter == genre) { filter = genre }
-                    }
-                }
-            }
-            .accessibilityIdentifier("dugSort")
-
-            if visibleTracks.isEmpty {
-                Spacer()
-                Text(model.dugTracks.isEmpty ? "Dig a record from today’s crate and it lands here." : "No dug records in this genre.")
-                    .foregroundStyle(Palette.ivoryMuted)
-                    .frame(maxWidth: .infinity)
-                Spacer()
+            if searching {
+                artistResults
             } else {
+                artistsRow
+            }
+
+            if model.dugTracks.isEmpty && !searching {
+                emptyLibrary
+            } else if visibleTracks.isEmpty && matchingArtists.isEmpty {
+                noResults
+            } else if !visibleTracks.isEmpty {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(visibleTracks) { track in
@@ -122,6 +171,8 @@ struct DugView: View {
                     }
                     .padding(.bottom, 4)
                 }
+            } else {
+                Spacer()
             }
 
             if let trackID = model.playback.currentTrackID, let track = model.playableTrack(id: trackID), let artist = model.artist(for: track) {
@@ -135,6 +186,197 @@ struct DugView: View {
         .sheet(item: $selectedArtist) { artist in
             NavigationStack { ArtistProfileView(artist: artist) }
         }
+        .sheet(isPresented: $showFilters) {
+            filterSheet
+        }
+        .onAppear {
+            if openFilterOnAppear {
+                showFilters = true
+                openFilterOnAppear = false
+            }
+            if ProcessInfo.processInfo.arguments.contains("-undugSearchEmpty") {
+                query = "zzzz-no-match"
+            }
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Palette.ivoryMuted)
+            TextField("Search songs or artists", text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .foregroundStyle(Palette.ivory)
+                .accessibilityIdentifier("dugSearch")
+            if searching {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Palette.ivoryMuted)
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var artistsRow: some View {
+        let artists = model.libraryArtists
+        if !artists.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(artists) { artist in
+                        artistAvatar(artist)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .accessibilityIdentifier("dugArtists")
+        }
+    }
+
+    @ViewBuilder
+    private var artistResults: some View {
+        if !matchingArtists.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Artists")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ivoryMuted)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(matchingArtists) { artist in
+                            artistAvatar(artist)
+                        }
+                    }
+                }
+            }
+            .accessibilityIdentifier("dugArtistResults")
+        }
+    }
+
+    private func artistAvatar(_ artist: Artist) -> some View {
+        Button {
+            selectedArtist = artist
+        } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    SleeveMedia(sleeve: model.profileArt(for: artist))
+                        .frame(width: 58, height: 58)
+                        .clipShape(Circle())
+                    if model.artistHasNewTrack(artist) {
+                        Circle()
+                            .fill(Palette.chartreuse)
+                            .frame(width: 12, height: 12)
+                            .overlay(Circle().stroke(Palette.charcoal, lineWidth: 2))
+                            .offset(x: 2, y: -2)
+                            .accessibilityLabel("New track")
+                    }
+                }
+                Text(artist.name)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Palette.ivory)
+                    .lineLimit(1)
+                    .frame(width: 68)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.artistHasNewTrack(artist) ? "\(artist.name), new track" : artist.name)
+        .accessibilityIdentifier("dugArtist-\(artist.id)")
+    }
+
+    private var emptyLibrary: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Text("Your Dug crate is empty")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Palette.ivory)
+            Text("Dig a record from today’s crate and it lands here.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.ivoryMuted)
+                .multilineTextAlignment(.center)
+            Button("Open today’s crate") {
+                model.selectedTab = .today
+            }
+            .font(.headline)
+            .foregroundStyle(Palette.charcoal)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Palette.chartreuse)
+            .clipShape(Capsule())
+            .accessibilityIdentifier("openTodaysCrate")
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var noResults: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Text("No results")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Palette.ivory)
+            Text("Nothing in Dug matches that. Today’s crate is still open.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.ivoryMuted)
+                .multilineTextAlignment(.center)
+            Button("Open today’s crate") {
+                model.selectedTab = .today
+            }
+            .font(.headline)
+            .foregroundStyle(Palette.charcoal)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Palette.chartreuse)
+            .clipShape(Capsule())
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("dugNoResults")
+    }
+
+    private var filterSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Sort")
+                    .font(.headline)
+                    .foregroundStyle(Palette.ivory)
+                HStack(spacing: 8) {
+                    ForEach(DugSort.allCases) { option in
+                        filterChip(title: option.title, selected: sort == option) { sort = option }
+                    }
+                }
+                Text("Genre")
+                    .font(.headline)
+                    .foregroundStyle(Palette.ivory)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        filterChip(title: "All", selected: filter == nil) { filter = nil }
+                        ForEach(Genre.allCases) { genre in
+                            filterChip(title: chipTitle(genre), selected: filter == genre) { filter = genre }
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Palette.charcoal)
+            .navigationTitle("Sort & filter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showFilters = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .accessibilityIdentifier("dugFilterSheet")
     }
 
     private func dugTile(track: Track, artist: Artist) -> some View {

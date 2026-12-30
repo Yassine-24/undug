@@ -25,6 +25,9 @@ final class LocalStore {
         static let swipeHint = "undug.swipeHintSeen"
         static let crateHistory = "undug.crateHistory"
         static let digDays = "undug.digDays"
+        static let crateDecisions = "undug.crateDecisions"
+        static let crateDecisionDay = "undug.crateDecisionDay"
+        static let artistVisits = "undug.artistVisits"
     }
 
     func loadProfile() -> ListenerProfile {
@@ -179,12 +182,31 @@ final class LocalStore {
         encode(Array(days), key: Key.digDays)
     }
 
+    func loadCrateDecisions(for day: String) -> [CrateDecision] {
+        guard defaults.string(forKey: Key.crateDecisionDay) == day else { return [] }
+        return decode([CrateDecision].self, key: Key.crateDecisions) ?? []
+    }
+
+    func saveCrateDecisions(_ decisions: [CrateDecision], day: String) {
+        defaults.set(day, forKey: Key.crateDecisionDay)
+        encode(decisions, key: Key.crateDecisions)
+    }
+
+    func loadArtistVisits() -> [String: [String]] {
+        decode([String: [String]].self, key: Key.artistVisits) ?? [:]
+    }
+
+    func saveArtistVisits(_ visits: [String: [String]]) {
+        encode(visits, key: Key.artistVisits)
+    }
+
     func resetAll() {
         [
             Key.profile, Key.saved, Key.follows, Key.blocked, Key.daily, Key.listens,
             Key.skips, Key.submissions, Key.reports, Key.hidden, Key.publishedTracks,
             Key.publishedArtists, Key.analytics, Key.firstListens, Key.heard, Key.crateOpened,
-            Key.swipeHint, Key.crateHistory, Key.digDays
+            Key.swipeHint, Key.crateHistory, Key.digDays, Key.crateDecisions, Key.crateDecisionDay,
+            Key.artistVisits
         ].forEach { defaults.removeObject(forKey: $0) }
     }
 

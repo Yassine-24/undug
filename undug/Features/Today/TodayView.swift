@@ -4,6 +4,8 @@ struct TodayView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var showSettings: Bool
+    var wordmarkNamespace: Namespace.ID
+    var launchSettled: Bool
 
     @State private var drag: CGSize = .zero
     @State private var flying: FlyAway?
@@ -37,7 +39,13 @@ struct TodayView: View {
 
     var body: some View {
         ZStack {
-            if model.showRecap && !crateOpening {
+            if model.showCrateFinish && !crateOpening {
+                CrateFinishView(
+                    sleeves: finishSleeves,
+                    reduceMotion: reduceMotion,
+                    onFinished: { model.completeCrateFinish() }
+                )
+            } else if model.showRecap && !crateOpening {
                 CrateRecapView()
             } else if model.currentTrack != nil || crateOpening {
                 crate
@@ -104,6 +112,14 @@ struct TodayView: View {
                 model.tickListenProgress()
                 try? await Task.sleep(for: .milliseconds(200))
             }
+        }
+    }
+
+    private var finishSleeves: [SleeveArt] {
+        let ids = model.dailySet?.activeIDs ?? []
+        return ids.suffix(3).compactMap { id in
+            guard let track = model.playableTrack(id: id) ?? model.tracksByID[id] else { return nil }
+            return model.sleeveArt(for: track)
         }
     }
 
@@ -280,6 +296,12 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center) {
                 WordmarkView(light: true, height: 22)
+                    .matchedGeometryEffect(
+                        id: "headerWordmark",
+                        in: wordmarkNamespace,
+                        isSource: model.launchHeaderOwnsWordmark
+                    )
+                    .opacity(launchSettled || model.launchWordmarkAtHeader ? 1 : 0)
                 Spacer()
                 Button {
                     showSettings = true
@@ -307,6 +329,16 @@ struct TodayView: View {
                 .accessibilityIdentifier("pastCrates")
         }
         .padding(.horizontal, 22)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    if value.translation.height > 56, abs(value.translation.height) > abs(value.translation.width) {
+                        showHistory = true
+                    }
+                }
+        )
+        .accessibilityHint("Pull down for past crates")
     }
 
     private var crateCountLabel: some View {
@@ -550,46 +582,4 @@ private struct FlyAway {
     var track: Track
     var dug: Bool
     var offset: CGSize
-}
-
-struct CrateRecapView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Spacer()
-            Text("You dug \(model.dugInFinishedCrateCount) of \(model.finishedCrateCount)")
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Palette.ivory)
-            let followed = model.todaysFollowedArtists()
-            if followed.isEmpty {
-                Text("No new follows from this crate.")
-                    .foregroundStyle(Palette.ivoryMuted)
-            } else {
-                Text("Followed " + followed.map(\.name).joined(separator: " · "))
-                    .foregroundStyle(Palette.ivory)
-            }
-            if model.dailySet?.extraTrackIDs.isEmpty != false {
-                Button {
-                    model.requestMorePicks()
-                } label: {
-                    Text("Dig deeper")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .foregroundStyle(Palette.charcoal)
-                        .background(Palette.ivory)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("morePicks")
-            }
-            Text("New crate drops tomorrow")
-                .font(.subheadline)
-                .foregroundStyle(Palette.ivoryMuted)
-            Spacer()
-        }
-        .padding(28)
-        .accessibilityIdentifier("crateRecap")
-    }
 }

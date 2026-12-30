@@ -134,6 +134,7 @@ struct ArtistProfileView: View {
             Text("Blocked artists leave Today, Dug, and playback.")
         }
         .accessibilityIdentifier("artistProfile")
+        .onAppear { model.markArtistVisited(artist) }
     }
 
     private func label(for track: Track) -> String {

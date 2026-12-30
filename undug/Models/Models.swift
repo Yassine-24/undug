@@ -289,6 +289,37 @@ struct CrateAction: Equatable {
     var addedDug: Bool
 }
 
+struct CrateDecision: Codable, Equatable, Identifiable {
+    var trackID: String
+    var dug: Bool
+    var listenSeconds: Double
+    var extras: Bool
+
+    var id: String { "\(extras ? "extra" : "main")-\(trackID)" }
+
+    var barelyHeard: Bool { !dug && listenSeconds < 3 }
+}
+
+enum CrateRecapLogic {
+    static func dug(_ decisions: [CrateDecision], extras: Bool) -> [CrateDecision] {
+        decisions.filter { $0.extras == extras && $0.dug }
+    }
+
+    static func skipped(_ decisions: [CrateDecision], extras: Bool) -> [CrateDecision] {
+        let skipped = decisions.filter { $0.extras == extras && !$0.dug }
+        return skipped.sorted { lhs, rhs in
+            if lhs.barelyHeard != rhs.barelyHeard { return lhs.barelyHeard && !rhs.barelyHeard }
+            return false
+        }
+    }
+
+    static func matches(_ query: String, title: String, artistName: String) -> Bool {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return true }
+        return title.localizedCaseInsensitiveContains(needle) || artistName.localizedCaseInsensitiveContains(needle)
+    }
+}
+
 struct SavedRecord: Codable, Hashable, Identifiable {
     var trackID: String
     var savedAt: Date

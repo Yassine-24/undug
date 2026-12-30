@@ -27,6 +27,14 @@ final class AppModel {
     var swipeHintSeen = false
     var crateHistory: [CrateHistoryEntry] = []
     var playAllActive = false
+    var crateDecisions: [CrateDecision] = []
+    var showCrateFinish = false
+    var launchAnimationPending = true
+    var launchStartedAt: Date?
+    var launchSkipAt: Date?
+    var launchWordmarkPresented = false
+    var launchWordmarkAtHeader = false
+    var artistVisits: [String: [String]] = [:]
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -59,6 +67,8 @@ final class AppModel {
         self.swipeHintSeen = store.loadSwipeHintSeen()
         self.crateHistory = store.loadCrateHistory()
         self.digDays = store.loadDigDays()
+        self.artistVisits = store.loadArtistVisits()
+        self.crateDecisions = store.loadCrateDecisions(for: DayKey.make())
         self.catalog = (try? catalogService.loadCatalog()) ?? CatalogFile(artists: [], tracks: [])
         playback.onClipFinished = { [weak self] in
             self?.handleClipFinished()
@@ -71,6 +81,7 @@ final class AppModel {
         applyLaunchOverrides()
         refreshDailySetIfNeeded()
         applyPresentationOverrides()
+        restoreFinishedCrateIfNeeded()
     }
 
     var shouldShowSwipeHint: Bool {
@@ -144,9 +155,7 @@ final class AppModel {
     }
 
     var dugInFinishedCrateCount: Int {
-        guard let dailySet else { return 0 }
-        let ids = Set(dailySet.showingExtras ? dailySet.extraTrackIDs : dailySet.trackIDs)
-        return saved.filter { ids.contains($0.trackID) }.count
+        recapDecisions(dug: true).count
     }
 
     var remainingSupplyNote: String? {
@@ -248,7 +257,10 @@ final class AppModel {
         sessionFollowedIDs = []
         lastCrateAction = nil
         showRecap = picks.isEmpty
+        showCrateFinish = false
         showCrateOpen = !picks.isEmpty && store.loadCrateOpenedDay() != today
+        crateDecisions = []
+        store.saveCrateDecisions([], day: today)
     }
 
     func requestMorePicks() {
@@ -270,6 +282,7 @@ final class AppModel {
         store.saveDailySet(dailySet)
         rememberCrate(dailySet)
         showRecap = extras.isEmpty
+        showCrateFinish = false
         lastCrateAction = nil
         analytics.log(AnalyticsName.morePicks, properties: ["count": "\(extras.count)"])
         if let track = currentTrack {
@@ -310,6 +323,7 @@ final class AppModel {
         if added {
             dig(track)
         }
+        recordDecision(track: track, dug: true, extras: dailySet.showingExtras)
         lastCrateAction = CrateAction(
             trackID: track.id,
             index: dailySet.currentIndex,
@@ -324,6 +338,7 @@ final class AppModel {
     func skipCurrent() {
         guard let track = currentTrack, let dailySet else { return }
         recordSkipIfNeeded()
+        recordDecision(track: track, dug: false, extras: dailySet.showingExtras)
         lastCrateAction = CrateAction(
             trackID: track.id,
             index: dailySet.currentIndex,
@@ -344,6 +359,9 @@ final class AppModel {
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
         showRecap = false
+        showCrateFinish = false
+        crateDecisions.removeAll { $0.trackID == action.trackID && $0.extras == action.showingExtras }
+        persistDecisions()
         if action.addedDug, let track = tracksByID[action.trackID] {
             undug(track)
         }
@@ -381,7 +399,8 @@ final class AppModel {
         let next = dailySet.currentIndex + 1
         if next >= ids.count {
             playback.pause()
-            showRecap = true
+            showCrateFinish = true
+            showRecap = false
             dailySet.recapSeen = true
             self.dailySet = dailySet
             store.saveDailySet(dailySet)
@@ -409,7 +428,8 @@ final class AppModel {
         let next = dailySet.currentIndex + delta
         if next >= ids.count {
             playback.pause()
-            showRecap = true
+            showCrateFinish = true
+            showRecap = false
             dailySet.recapSeen = true
             self.dailySet = dailySet
             store.saveDailySet(dailySet)
@@ -676,6 +696,9 @@ final class AppModel {
         swipeHintSeen = false
         crateHistory = []
         digDays = []
+        crateDecisions = []
+        artistVisits = [:]
+        showCrateFinish = false
         playAllActive = false
         playAllQueue = []
         lastCrateAction = nil
@@ -683,6 +706,7 @@ final class AppModel {
         catalog = (try? catalogService.loadCatalog()) ?? catalog
         showRecap = false
         showCrateOpen = false
+        showCrateFinish = false
     }
 
     func todaysSavedTracks() -> [Track] {
@@ -695,6 +719,118 @@ final class AppModel {
 
     func todaysFollowedArtists() -> [Artist] {
         sessionFollowedIDs.compactMap { artistsByID[$0] }
+    }
+
+    func beginLaunchAnimation() {
+        guard launchAnimationPending, launchStartedAt == nil else { return }
+        launchStartedAt = Date()
+    }
+
+    func skipLaunchAnimation() {
+        guard launchAnimationPending else { return }
+        if launchStartedAt == nil { launchStartedAt = Date() }
+        if launchSkipAt == nil { launchSkipAt = Date() }
+    }
+
+    func launchElapsed(at date: Date = Date()) -> TimeInterval {
+        guard let launchStartedAt else { return 0 }
+        return max(0, date.timeIntervalSince(launchStartedAt))
+    }
+
+    func presentLaunchWordmark() {
+        launchWordmarkPresented = true
+    }
+
+    func landLaunchWordmark() {
+        launchWordmarkAtHeader = true
+    }
+
+    func finishLaunchAnimation() {
+        launchAnimationPending = false
+        launchWordmarkPresented = false
+        launchWordmarkAtHeader = false
+    }
+
+    var launchHeaderOwnsWordmark: Bool {
+        !launchAnimationPending || launchWordmarkAtHeader || !launchWordmarkPresented
+    }
+
+    func completeCrateFinish() {
+        showCrateFinish = false
+        showRecap = true
+    }
+
+    func digFromRecap(_ track: Track) {
+        dig(track)
+        if let index = crateDecisions.firstIndex(where: { $0.trackID == track.id && $0.extras == (dailySet?.showingExtras ?? false) }) {
+            crateDecisions[index].dug = true
+            persistDecisions()
+        }
+        Haptics.success()
+    }
+
+    func recapDecisions(dug: Bool) -> [CrateDecision] {
+        let extras = dailySet?.showingExtras ?? false
+        if dug { return CrateRecapLogic.dug(crateDecisions, extras: extras) }
+        return CrateRecapLogic.skipped(crateDecisions, extras: extras)
+    }
+
+    var libraryArtists: [Artist] {
+        var ids: [String] = []
+        for artist in catalog.artists.sorted(by: { $0.name < $1.name }) where follows.contains(artist.id) && !blocked.contains(artist.id) {
+            ids.append(artist.id)
+        }
+        for record in saved {
+            guard let artistID = tracksByID[record.trackID]?.artistId else { continue }
+            if !ids.contains(artistID), !blocked.contains(artistID) {
+                ids.append(artistID)
+            }
+        }
+        return ids.compactMap { artistsByID[$0] }
+    }
+
+    func artistsMatching(_ query: String) -> [Artist] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        return catalog.artists
+            .filter { !blocked.contains($0.id) && $0.name.localizedCaseInsensitiveContains(needle) }
+            .sorted { $0.name < $1.name }
+    }
+
+    func markArtistVisited(_ artist: Artist) {
+        let ids = catalog.tracks
+            .filter { $0.artistId == artist.id && $0.status == .approved }
+            .map(\.id)
+            .sorted()
+        artistVisits[artist.id] = ids
+        store.saveArtistVisits(artistVisits)
+    }
+
+    func artistHasNewTrack(_ artist: Artist) -> Bool {
+        guard let seen = artistVisits[artist.id] else { return false }
+        let current = Set(catalog.tracks.filter { $0.artistId == artist.id && $0.status == .approved }.map(\.id))
+        return !current.subtracting(seen).isEmpty
+    }
+
+    private func recordDecision(track: Track, dug: Bool, extras: Bool) {
+        let seconds = playback.currentTrackID == track.id ? playback.activeSeconds : 0
+        crateDecisions.removeAll { $0.trackID == track.id && $0.extras == extras }
+        crateDecisions.append(CrateDecision(trackID: track.id, dug: dug, listenSeconds: seconds, extras: extras))
+        persistDecisions()
+    }
+
+    private func persistDecisions() {
+        store.saveCrateDecisions(crateDecisions, day: dailySet?.dateKey ?? DayKey.make())
+    }
+
+    private func restoreFinishedCrateIfNeeded() {
+        guard let dailySet, dailySet.recapSeen, !showRecap else { return }
+        let ids = dailySet.activeIDs
+        let decided = Set(crateDecisions.filter { $0.extras == dailySet.showingExtras }.map(\.trackID))
+        guard !ids.isEmpty, ids.allSatisfy({ decided.contains($0) }) else { return }
+        showRecap = true
+        showCrateFinish = false
+        showCrateOpen = false
     }
 
     func openReleaseLink(for track: Track) {
@@ -779,6 +915,8 @@ final class AppModel {
             swipeHintSeen = false
             crateHistory = []
             digDays = []
+            crateDecisions = []
+            artistVisits = [:]
             playAllActive = false
             playAllQueue = []
             catalogService.reloadFromDisk()
@@ -873,6 +1011,35 @@ final class AppModel {
         }
     }
 
+    private func seedRecapDecisionsIfNeeded(_ set: DailySet) {
+        let extras = set.showingExtras
+        let ids = set.activeIDs
+        guard crateDecisions.filter({ $0.extras == extras }).isEmpty else { return }
+        crateDecisions = ids.enumerated().map { index, id in
+            let dug = index % 3 != 1
+            let seconds = dug ? 12 : (index % 2 == 0 ? 1.2 : 6)
+            if dug, let track = playableTrack(id: id), !isSaved(track) {
+                saved.insert(SavedRecord(trackID: id, savedAt: Date(), lastRevisitedAt: nil), at: 0)
+            }
+            return CrateDecision(trackID: id, dug: dug, listenSeconds: seconds, extras: extras)
+        }
+        store.saveSaved(saved)
+        persistDecisions()
+    }
+
+    private func seedArtistDotIfNeeded() {
+        follows.insert("mira-vale")
+        store.saveFollows(follows)
+        let ids = catalog.tracks.filter { $0.artistId == "mira-vale" && $0.status == .approved }.map(\.id).sorted()
+        if ids.count > 1 {
+            artistVisits["mira-vale"] = Array(ids.dropLast())
+            store.saveArtistVisits(artistVisits)
+        }
+        for artist in libraryArtists where artist.id != "mira-vale" {
+            markArtistVisited(artist)
+        }
+    }
+
     private func seedStudioStatsIfNeeded() {
         guard analytics.events().isEmpty else { return }
         let tracks = catalog.tracks.filter { $0.artistId == "vela-room" }
@@ -899,13 +1066,31 @@ final class AppModel {
         if args.contains("-undugForceCrateOpen") {
             showCrateOpen = currentTrack != nil
         }
+        if args.contains("-undugSkipLaunch") {
+            launchAnimationPending = false
+        }
         if args.contains("-undugShowRecap"), var dailySet {
             dailySet.currentIndex = dailySet.activeIDs.count
             dailySet.recapSeen = true
             self.dailySet = dailySet
             store.saveDailySet(dailySet)
+            seedRecapDecisionsIfNeeded(dailySet)
             showRecap = true
+            showCrateFinish = false
             showCrateOpen = false
+        }
+        if args.contains("-undugLastRecord"), var dailySet, !dailySet.activeIDs.isEmpty {
+            dailySet.currentIndex = dailySet.activeIDs.count - 1
+            dailySet.recapSeen = false
+            self.dailySet = dailySet
+            store.saveDailySet(dailySet)
+            showRecap = false
+            showCrateFinish = false
+            showCrateOpen = false
+            store.saveCrateOpenedDay(DayKey.make())
+        }
+        if args.contains("-undugSeedArtistDot") {
+            seedArtistDotIfNeeded()
         }
         if args.contains("-undugMidSwipe") {
             demoMidSwipe = true

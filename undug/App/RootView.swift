@@ -39,14 +39,40 @@ struct AgeBlockedView: View {
 
 struct MainTabView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var wordmarkNamespace
     @State private var showSettings = false
 
     var body: some View {
         @Bindable var model = model
         ZStack(alignment: .bottom) {
+            if model.selectedTab != .today {
+                VStack {
+                    HStack {
+                        WordmarkView(light: true, height: 22)
+                            .matchedGeometryEffect(
+                                id: "headerWordmark",
+                                in: wordmarkNamespace,
+                                isSource: model.launchHeaderOwnsWordmark
+                            )
+                            .opacity(0)
+                            .padding(.leading, 22)
+                            .padding(.top, 4)
+                        Spacer()
+                    }
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+
             Group {
                 if model.selectedTab == .today {
-                    TodayView(showSettings: $showSettings)
+                    TodayView(
+                        showSettings: $showSettings,
+                        wordmarkNamespace: wordmarkNamespace,
+                        launchSettled: !model.launchAnimationPending
+                    )
                 } else {
                     DugView(showSettings: $showSettings)
                 }
@@ -55,6 +81,17 @@ struct MainTabView: View {
 
             glassTabBar
                 .padding(.bottom, 10)
+                .opacity(model.launchAnimationPending ? 0 : 1)
+
+            if model.launchAnimationPending {
+                LaunchAnimationView(
+                    namespace: wordmarkNamespace,
+                    reduceMotion: reduceMotion,
+                    holdMidFrame: ProcessInfo.processInfo.arguments.contains("-undugLaunchHold"),
+                    onFinished: { model.finishLaunchAnimation() }
+                )
+                .zIndex(20)
+            }
         }
         .background(Palette.charcoal.ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
