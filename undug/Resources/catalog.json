@@ -1,0 +1,1714 @@
+{
+  "artists": [
+    {
+      "id": "mira-vale",
+      "name": "Mira Vale",
+      "city": "Atlanta",
+      "bio": "Late-night rap with close-mic verses and dusty drums.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 4,
+      "verified": true,
+      "artwork": "mira-vale-profile.jpg"
+    },
+    {
+      "id": "northline",
+      "name": "Northline",
+      "city": "Detroit",
+      "bio": "Hard drums, clipped hooks, and city-night storytelling.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 86,
+      "verified": true,
+      "artwork": "northline-profile.jpg"
+    },
+    {
+      "id": "kade-orin",
+      "name": "Kade Orin",
+      "city": "Houston",
+      "bio": "Slow pocket rap with warm bass and spare arrangements.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 41,
+      "verified": true,
+      "artwork": "kade-orin-profile.jpg"
+    },
+    {
+      "id": "sable-circuit",
+      "name": "Sable Circuit",
+      "city": "London",
+      "bio": "UK cadence over cracked snares and low synths.",
+      "genres": [
+        "rap",
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 22,
+      "verified": true,
+      "artwork": "sable-circuit-profile.jpg"
+    },
+    {
+      "id": "lumen-grey",
+      "name": "Lumen Grey",
+      "city": "Toronto",
+      "bio": "Soft R&B with stacked harmonies and night-drive keys.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 63,
+      "verified": true,
+      "artwork": "lumen-grey-profile.jpg"
+    },
+    {
+      "id": "ada-sol",
+      "name": "Ada Sol",
+      "city": "Los Angeles",
+      "bio": "Bright R&B choruses over loose, live-feeling drums.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 118,
+      "verified": true,
+      "artwork": "ada-sol-profile.jpg"
+    },
+    {
+      "id": "velvet-pier",
+      "name": "Velvet Pier",
+      "city": "Chicago",
+      "bio": "Velvet leads, muted guitar, and patient grooves.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 9,
+      "verified": true,
+      "artwork": "velvet-pier-profile.jpg"
+    },
+    {
+      "id": "nia-rowe",
+      "name": "Nia Rowe",
+      "city": "Philadelphia",
+      "bio": "Quiet-storm writing with a dry, close vocal.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 3,
+      "verified": true,
+      "artwork": ""
+    },
+    {
+      "id": "paper-lantern",
+      "name": "Paper Lantern",
+      "city": "Brooklyn",
+      "bio": "Alternative hip-hop with tape hiss and off-grid drums.",
+      "genres": [
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 27,
+      "verified": true,
+      "artwork": "paper-lantern-profile.jpg"
+    },
+    {
+      "id": "soft-static",
+      "name": "Soft Static",
+      "city": "Montreal",
+      "bio": "Hazy loops, spoken hooks, and room-tone percussion.",
+      "genres": [
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 14,
+      "verified": true,
+      "artwork": "soft-static-profile.jpg"
+    },
+    {
+      "id": "elm-radio",
+      "name": "Elm Radio",
+      "city": "Manchester",
+      "bio": "Melodic rap with radio-static textures and wide pads.",
+      "genres": [
+        "alternative hip-hop",
+        "R&B"
+      ],
+      "weeklyListeners": 51,
+      "verified": true,
+      "artwork": "elm-radio-profile.jpg"
+    },
+    {
+      "id": "rio-paloma",
+      "name": "Rio Paloma",
+      "city": "Oakland",
+      "bio": "Jazz-leaning alternative hip-hop with brushed drums.",
+      "genres": [
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 2,
+      "verified": true,
+      "artwork": ""
+    },
+    {
+      "id": "night-orchard",
+      "name": "Night Orchard",
+      "city": "Berlin",
+      "bio": "Nocturnal electronic music with long filter sweeps.",
+      "genres": [
+        "EDM"
+      ],
+      "weeklyListeners": 74,
+      "verified": true,
+      "artwork": "night-orchard-profile.jpg"
+    },
+    {
+      "id": "halo-drift",
+      "name": "Halo Drift",
+      "city": "Melbourne",
+      "bio": "Vocal house sketches with airy toplines.",
+      "genres": [
+        "EDM",
+        "R&B"
+      ],
+      "weeklyListeners": 33,
+      "verified": true,
+      "artwork": "halo-drift-profile.jpg"
+    },
+    {
+      "id": "bass-meridian",
+      "name": "Bass Meridian",
+      "city": "Miami",
+      "bio": "Bass-heavy club tracks with clipped percussion.",
+      "genres": [
+        "EDM"
+      ],
+      "weeklyListeners": 95,
+      "verified": true,
+      "artwork": "bass-meridian-profile.jpg"
+    },
+    {
+      "id": "vela-room",
+      "name": "Vela Room",
+      "city": "Amsterdam",
+      "bio": "Small-room electronic music, still finding a first crowd.",
+      "genres": [
+        "EDM"
+      ],
+      "weeklyListeners": 1,
+      "verified": true,
+      "artwork": ""
+    },
+    {
+      "id": "marrow-tide",
+      "name": "Marrow & Tide",
+      "city": "New Orleans",
+      "bio": "Rap verses over R&B chords and humid drums.",
+      "genres": [
+        "rap",
+        "R&B"
+      ],
+      "weeklyListeners": 18,
+      "verified": true,
+      "artwork": "marrow-tide-profile.jpg"
+    },
+    {
+      "id": "glass-frequency",
+      "name": "Glass Frequency",
+      "city": "Seattle",
+      "bio": "Alternative hip-hop that slips into club tempos.",
+      "genres": [
+        "alternative hip-hop",
+        "EDM"
+      ],
+      "weeklyListeners": 11,
+      "verified": true,
+      "artwork": "glass-frequency-profile.jpg"
+    },
+    {
+      "id": "copper-hour",
+      "name": "Copper Hour",
+      "city": "Vancouver",
+      "bio": "R&B writing with alternative hip-hop drums.",
+      "genres": [
+        "R&B",
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 7,
+      "verified": true,
+      "artwork": "copper-hour-profile.jpg"
+    },
+    {
+      "id": "june-harbor",
+      "name": "June Harbor",
+      "city": "Lisbon",
+      "bio": "Melodic rap with a warm hook and open space.",
+      "genres": [
+        "rap",
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "june-harbor-profile.jpg"
+    },
+    {
+      "id": "red-ledger",
+      "name": "Red Ledger",
+      "city": "Birmingham",
+      "bio": "Direct rap with dry drums and short, memorable lines.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 38,
+      "verified": true,
+      "artwork": "red-ledger-profile.jpg"
+    },
+    {
+      "id": "opal-circuit",
+      "name": "Opal Circuit",
+      "city": "Glasgow",
+      "bio": "Electronic sketches built from pulse, noise, and a thin vocal.",
+      "genres": [
+        "EDM"
+      ],
+      "weeklyListeners": 5,
+      "verified": true,
+      "artwork": ""
+    },
+    {
+      "id": "silver-interval",
+      "name": "Silver Interval",
+      "city": "Atlanta",
+      "bio": "R&B demos with close harmony and unhurried bass.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 12,
+      "verified": true,
+      "artwork": "silver-interval-profile.jpg"
+    },
+    {
+      "id": "low-atlas",
+      "name": "Low Atlas",
+      "city": "Leeds",
+      "bio": "Alternative hip-hop with heavy low end and sparse rhymes.",
+      "genres": [
+        "alternative hip-hop",
+        "rap"
+      ],
+      "weeklyListeners": 8,
+      "verified": true,
+      "artwork": "low-atlas-profile.jpg"
+    },
+    {
+      "id": "nia-calder",
+      "name": "Nia Calder",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-square-profile.jpg"
+    },
+    {
+      "id": "hana-ito",
+      "name": "Hana Ito",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-tall-profile.jpg"
+    },
+    {
+      "id": "sol-rivera",
+      "name": "Sol Rivera",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "alternative hip-hop"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-wide-profile.jpg"
+    },
+    {
+      "id": "ellis-ward",
+      "name": "Ellis Ward",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "rap"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-offcenter-profile.jpg"
+    },
+    {
+      "id": "priya-shah",
+      "name": "Priya Shah",
+      "city": "Pilot",
+      "bio": "Sample profile used to check how a sleeve fits this photo.",
+      "genres": [
+        "R&B"
+      ],
+      "weeklyListeners": 6,
+      "verified": true,
+      "artwork": "fit-tiny-profile.jpg"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "mira-vale-porch-light-cipher",
+      "artistId": "mira-vale",
+      "title": "Porch Light Cipher",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "mira-vale-porch-light-cipher.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 2.8
+    },
+    {
+      "id": "mira-vale-second-floor-static",
+      "artistId": "mira-vale",
+      "title": "Second Floor Static",
+      "primaryGenre": "rap",
+      "secondaryGenre": "alternative hip-hop",
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/mira-vale/second-floor-static",
+      "clip": "mira-vale-second-floor-static.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "coverArt": "mira-vale-second-floor-static-cover.jpg",
+      "excerptStartSeconds": 0.4
+    },
+    {
+      "id": "northline-night-bus",
+      "artistId": "northline",
+      "title": "Night Bus",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/northline/night-bus",
+      "clip": "northline-night-bus.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "coverArt": "northline-night-bus-cover.jpg",
+      "excerptStartSeconds": 2.8
+    },
+    {
+      "id": "northline-cold-open",
+      "artistId": "northline",
+      "title": "Cold Open",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": true,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/northline/cold-open",
+      "clip": "northline-cold-open.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.6
+    },
+    {
+      "id": "kade-orin-slow-pocket",
+      "artistId": "kade-orin",
+      "title": "Slow Pocket",
+      "primaryGenre": "rap",
+      "secondaryGenre": "R&B",
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/kade-orin/slow-pocket",
+      "clip": "kade-orin-slow-pocket.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 2.0
+    },
+    {
+      "id": "kade-orin-unlisted-demo",
+      "artistId": "kade-orin",
+      "title": "Unlisted Demo",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-02-14",
+      "releaseURL": null,
+      "clip": "kade-orin-unlisted-demo.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.8
+    },
+    {
+      "id": "sable-circuit-westway",
+      "artistId": "sable-circuit",
+      "title": "Westway",
+      "primaryGenre": "rap",
+      "secondaryGenre": "alternative hip-hop",
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/sable-circuit/westway",
+      "clip": "sable-circuit-westway.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.8
+    },
+    {
+      "id": "sable-circuit-low-ceiling",
+      "artistId": "sable-circuit",
+      "title": "Low Ceiling",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": true,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "sable-circuit-low-ceiling.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 6.4
+    },
+    {
+      "id": "lumen-grey-after-hours-key",
+      "artistId": "lumen-grey",
+      "title": "After Hours Key",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic",
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/lumen-grey/after-hours-key",
+      "clip": "lumen-grey-after-hours-key.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "coverArt": "lumen-grey-after-hours-key-cover.jpg",
+      "excerptStartSeconds": 4.0
+    },
+    {
+      "id": "lumen-grey-hold-the-note",
+      "artistId": "lumen-grey",
+      "title": "Hold the Note",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-01-20",
+      "releaseURL": null,
+      "clip": "lumen-grey-hold-the-note.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.2
+    },
+    {
+      "id": "ada-sol-open-window",
+      "artistId": "ada-sol",
+      "title": "Open Window",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/ada-sol/open-window",
+      "clip": "ada-sol-open-window.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "coverArt": "ada-sol-open-window-cover.jpg",
+      "excerptStartSeconds": 1.2
+    },
+    {
+      "id": "ada-sol-bright-room",
+      "artistId": "ada-sol",
+      "title": "Bright Room",
+      "primaryGenre": "R&B",
+      "secondaryGenre": "EDM",
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/ada-sol/bright-room",
+      "clip": "ada-sol-bright-room.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.0
+    },
+    {
+      "id": "velvet-pier-muted-gold",
+      "artistId": "velvet-pier",
+      "title": "Muted Gold",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "velvet-pier-muted-gold.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.8
+    },
+    {
+      "id": "velvet-pier-pier-light",
+      "artistId": "velvet-pier",
+      "title": "Pier Light",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "velvet-pier-pier-light.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 8.0
+    },
+    {
+      "id": "nia-rowe-quiet-floor",
+      "artistId": "nia-rowe",
+      "title": "Quiet Floor",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "nia-rowe-quiet-floor.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 3.2
+    },
+    {
+      "id": "nia-rowe-first-take",
+      "artistId": "nia-rowe",
+      "title": "First Take",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-03-01",
+      "releaseURL": null,
+      "clip": "nia-rowe-first-take.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 5.6
+    },
+    {
+      "id": "paper-lantern-tape-hiss",
+      "artistId": "paper-lantern",
+      "title": "Tape Hiss",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/paper-lantern/tape-hiss",
+      "clip": "paper-lantern-tape-hiss.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "coverArt": "paper-lantern-tape-hiss-cover.jpg",
+      "excerptStartSeconds": 5.2
+    },
+    {
+      "id": "paper-lantern-off-grid",
+      "artistId": "paper-lantern",
+      "title": "Off Grid",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": "rap",
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "paper-lantern-off-grid.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.8
+    },
+    {
+      "id": "soft-static-room-tone",
+      "artistId": "soft-static",
+      "title": "Room Tone",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "soft-static-room-tone.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 8.4
+    },
+    {
+      "id": "soft-static-spoken-loop",
+      "artistId": "soft-static",
+      "title": "Spoken Loop",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "soft-static-spoken-loop.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 8.0
+    },
+    {
+      "id": "elm-radio-wide-pad",
+      "artistId": "elm-radio",
+      "title": "Wide Pad",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": "R&B",
+      "descriptors": [
+        "melodic",
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/elm-radio/wide-pad",
+      "clip": "elm-radio-wide-pad.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 3.2
+    },
+    {
+      "id": "elm-radio-signal-fade",
+      "artistId": "elm-radio",
+      "title": "Signal Fade",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "elm-radio-signal-fade.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 8.4
+    },
+    {
+      "id": "rio-paloma-brushed-snare",
+      "artistId": "rio-paloma",
+      "title": "Brushed Snare",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "rio-paloma-brushed-snare.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 5.2
+    },
+    {
+      "id": "rio-paloma-unheard-reel",
+      "artistId": "rio-paloma",
+      "title": "Unheard Reel",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "rio-paloma-unheard-reel.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.4
+    },
+    {
+      "id": "night-orchard-filter-sweep",
+      "artistId": "night-orchard",
+      "title": "Filter Sweep",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/night-orchard/filter-sweep",
+      "clip": "night-orchard-filter-sweep.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 6.8
+    },
+    {
+      "id": "night-orchard-afterclub",
+      "artistId": "night-orchard",
+      "title": "Afterclub",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "night-orchard-afterclub.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 5.6
+    },
+    {
+      "id": "halo-drift-air-topline",
+      "artistId": "halo-drift",
+      "title": "Air Topline",
+      "primaryGenre": "EDM",
+      "secondaryGenre": "R&B",
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/halo-drift/air-topline",
+      "clip": "halo-drift-air-topline.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.2
+    },
+    {
+      "id": "halo-drift-house-sketch",
+      "artistId": "halo-drift",
+      "title": "House Sketch",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-02-02",
+      "releaseURL": null,
+      "clip": "halo-drift-house-sketch.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 7.2
+    },
+    {
+      "id": "bass-meridian-clipped-kick",
+      "artistId": "bass-meridian",
+      "title": "Clipped Kick",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/bass-meridian/clipped-kick",
+      "clip": "bass-meridian-clipped-kick.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 2.0
+    },
+    {
+      "id": "bass-meridian-floor-two",
+      "artistId": "bass-meridian",
+      "title": "Floor Two",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": true,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "bass-meridian-floor-two.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.8
+    },
+    {
+      "id": "vela-room-small-room",
+      "artistId": "vela-room",
+      "title": "Small Room",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "vela-room-small-room.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.4
+    },
+    {
+      "id": "vela-room-first-crowd",
+      "artistId": "vela-room",
+      "title": "First Crowd",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "vela-room-first-crowd.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 5.2
+    },
+    {
+      "id": "marrow-tide-humid-drums",
+      "artistId": "marrow-tide",
+      "title": "Humid Drums",
+      "primaryGenre": "rap",
+      "secondaryGenre": "R&B",
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/marrow-tide/humid-drums",
+      "clip": "marrow-tide-humid-drums.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.0
+    },
+    {
+      "id": "marrow-tide-tide-verse",
+      "artistId": "marrow-tide",
+      "title": "Tide Verse",
+      "primaryGenre": "rap",
+      "secondaryGenre": "R&B",
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "marrow-tide-tide-verse.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.0
+    },
+    {
+      "id": "glass-frequency-club-slip",
+      "artistId": "glass-frequency",
+      "title": "Club Slip",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": "EDM",
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "glass-frequency-club-slip.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.6
+    },
+    {
+      "id": "glass-frequency-thin-vocal",
+      "artistId": "glass-frequency",
+      "title": "Thin Vocal",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": "EDM",
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/glass-frequency/thin-vocal",
+      "clip": "glass-frequency-thin-vocal.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.4
+    },
+    {
+      "id": "copper-hour-unhurried",
+      "artistId": "copper-hour",
+      "title": "Unhurried",
+      "primaryGenre": "R&B",
+      "secondaryGenre": "alternative hip-hop",
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "copper-hour-unhurried.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "coverArt": "copper-hour-unhurried-cover.jpg",
+      "excerptStartSeconds": 8.0
+    },
+    {
+      "id": "copper-hour-copper-demo",
+      "artistId": "copper-hour",
+      "title": "Copper Demo",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-04-11",
+      "releaseURL": null,
+      "clip": "copper-hour-copper-demo.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.0
+    },
+    {
+      "id": "june-harbor-open-space",
+      "artistId": "june-harbor",
+      "title": "Open Space",
+      "primaryGenre": "rap",
+      "secondaryGenre": "alternative hip-hop",
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/june-harbor/open-space",
+      "clip": "june-harbor-open-space.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 8.8
+    },
+    {
+      "id": "june-harbor-warm-hook",
+      "artistId": "june-harbor",
+      "title": "Warm Hook",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "june-harbor-warm-hook.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 9.2
+    },
+    {
+      "id": "red-ledger-short-line",
+      "artistId": "red-ledger",
+      "title": "Short Line",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/red-ledger/short-line",
+      "clip": "red-ledger-short-line.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 4.8
+    },
+    {
+      "id": "red-ledger-dry-drum",
+      "artistId": "red-ledger",
+      "title": "Dry Drum",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": true,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "red-ledger-dry-drum.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.2
+    },
+    {
+      "id": "opal-circuit-pulse-noise",
+      "artistId": "opal-circuit",
+      "title": "Pulse Noise",
+      "primaryGenre": "EDM",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "opal-circuit-pulse-noise.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 8.8
+    },
+    {
+      "id": "opal-circuit-thin-signal",
+      "artistId": "opal-circuit",
+      "title": "Thin Signal",
+      "primaryGenre": "EDM",
+      "secondaryGenre": "alternative hip-hop",
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "opal-circuit-thin-signal.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.0
+    },
+    {
+      "id": "silver-interval-close-harmony",
+      "artistId": "silver-interval",
+      "title": "Close Harmony",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": "https://example.com/undug/silver-interval/close-harmony",
+      "clip": "silver-interval-close-harmony.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.8
+    },
+    {
+      "id": "silver-interval-unreleased-interval",
+      "artistId": "silver-interval",
+      "title": "Unreleased Interval",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "silver-interval-unreleased-interval.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 2.0
+    },
+    {
+      "id": "low-atlas-heavy-low",
+      "artistId": "low-atlas",
+      "title": "Heavy Low",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": "rap",
+      "descriptors": [
+        "bass-heavy"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "low-atlas-heavy-low.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 0.8
+    },
+    {
+      "id": "low-atlas-sparse-rhyme",
+      "artistId": "low-atlas",
+      "title": "Sparse Rhyme",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "atmospheric"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "low-atlas-sparse-rhyme.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 6.0
+    },
+    {
+      "id": "nia-calder-close-harmony",
+      "artistId": "nia-calder",
+      "title": "Close Harmony",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "mira-vale-porch-light-cipher.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "hana-ito-north-window",
+      "artistId": "hana-ito",
+      "title": "North Window",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "lumen-grey-after-hours-key.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "sol-rivera-roof-light",
+      "artistId": "sol-rivera",
+      "title": "Roof Light",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "paper-lantern-tape-hiss.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "ellis-ward-side-door",
+      "artistId": "ellis-ward",
+      "title": "Side Door",
+      "primaryGenre": "rap",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "northline-night-bus.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "priya-shah-small-print",
+      "artistId": "priya-shah",
+      "title": "Small Print",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": null,
+      "releaseURL": null,
+      "clip": "ada-sol-open-window.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "june-harbor-night-signal",
+      "artistId": "june-harbor",
+      "title": "Night Signal",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": true,
+      "plannedReleaseDate": "2027-01-12",
+      "releaseURL": null,
+      "clip": "june-harbor-open-space.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "copper-hour-last-light",
+      "artistId": "copper-hour",
+      "title": "Last Light",
+      "primaryGenre": "R&B",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": "2026-12-20",
+      "releaseURL": null,
+      "clip": "copper-hour-unhurried.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    },
+    {
+      "id": "low-atlas-old-static",
+      "artistId": "low-atlas",
+      "title": "Old Static",
+      "primaryGenre": "alternative hip-hop",
+      "secondaryGenre": null,
+      "descriptors": [
+        "melodic"
+      ],
+      "explicit": false,
+      "unreleased": false,
+      "plannedReleaseDate": "2024-03-08",
+      "releaseURL": null,
+      "clip": "low-atlas-sparse-rhyme.m4a",
+      "durationSeconds": 30,
+      "status": "approved",
+      "territories": [
+        "US",
+        "CA",
+        "GB",
+        "AU"
+      ],
+      "excerptStartSeconds": 1.0
+    }
+  ]
+}
