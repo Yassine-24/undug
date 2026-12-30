@@ -172,6 +172,24 @@ struct YouView: View {
     }
 }
 
+struct TasteWeek: Identifiable, Equatable {
+    var id: String
+    var label: String
+    var summary: String
+    var leading: Genre?
+    var bars: [TasteBar]
+}
+
+struct TasteBar: Equatable {
+    var genre: Genre
+    var share: CGFloat
+}
+
+struct DugArtistCount {
+    var artist: Artist
+    var count: Int
+}
+
 private struct TasteListView: View {
     var artists: [Artist]
     var onOpen: (Artist) -> Void
