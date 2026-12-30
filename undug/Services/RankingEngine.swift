@@ -88,23 +88,29 @@ enum RankingEngine {
         var best: [String: Track] = [:]
         for track in tracks {
             if let current = best[track.artistId] {
-                if score(track, input: input) > score(current, input: input) {
+                let nextScore = score(track, input: input)
+                let currentScore = score(current, input: input)
+                if nextScore > currentScore || (nextScore == currentScore && track.id < current.id) {
                     best[track.artistId] = track
                 }
             } else {
                 best[track.artistId] = track
             }
         }
-        return Array(best.values)
+        return best.values.sorted { $0.id < $1.id }
     }
 
     private static func reservedCandidates(_ tracks: [Track], input: RankingInput) -> [Track] {
         let relevant = tracks.filter { matchesTaste($0, input: input, nearby: false) || input.profile.favoriteGenres.isEmpty }
         let grouped = Dictionary(grouping: relevant) { $0.primaryGenre }
         var picked: [Track] = []
-        for (_, group) in grouped {
+        for genre in grouped.keys.sorted() {
+            let group = grouped[genre] ?? []
             let sorted = group.sorted { lhs, rhs in
-                exposure(lhs, input: input) < exposure(rhs, input: input)
+                let left = exposure(lhs, input: input)
+                let right = exposure(rhs, input: input)
+                if left != right { return left < right }
+                return lhs.id < rhs.id
             }
             let quartileCount = max(1, Int(ceil(Double(sorted.count) / 4.0)))
             picked.append(contentsOf: sorted.prefix(quartileCount))
@@ -120,13 +126,23 @@ enum RankingEngine {
     private static func closeCandidates(_ tracks: [Track], input: RankingInput) -> [Track] {
         tracks
             .filter { matchesTaste($0, input: input, nearby: false) || input.profile.favoriteGenres.isEmpty }
-            .sorted { score($0, input: input) > score($1, input: input) }
+            .sorted { lhs, rhs in
+                let left = score(lhs, input: input)
+                let right = score(rhs, input: input)
+                if left != right { return left > right }
+                return lhs.id < rhs.id
+            }
     }
 
     private static func nearbyCandidates(_ tracks: [Track], input: RankingInput) -> [Track] {
         tracks
             .filter { matchesTaste($0, input: input, nearby: true) && !matchesTaste($0, input: input, nearby: false) }
-            .sorted { score($0, input: input) > score($1, input: input) }
+            .sorted { lhs, rhs in
+                let left = score(lhs, input: input)
+                let right = score(rhs, input: input)
+                if left != right { return left > right }
+                return lhs.id < rhs.id
+            }
     }
 
     static func matchesTaste(_ track: Track, input: RankingInput, nearby: Bool) -> Bool {

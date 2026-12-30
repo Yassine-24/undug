@@ -89,7 +89,7 @@ struct DugView: View {
                 .aspectRatio(1.2, contentMode: .fit)
                 .overlay {
                     ZStack(alignment: .bottomLeading) {
-                        SleeveMedia(artworkName: artist.artwork)
+                        SleeveMedia(sleeve: model.sleeveArt(for: track))
                             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                             .clipped()
                         LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
@@ -131,7 +131,7 @@ struct DugView: View {
     private func miniPlayer(track: Track, artist: Artist) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                SleeveMedia(artworkName: artist.artwork)
+                SleeveMedia(sleeve: model.sleeveArt(for: track))
                     .frame(width: 36, height: 36)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {

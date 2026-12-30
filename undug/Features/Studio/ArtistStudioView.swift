@@ -15,7 +15,8 @@ struct ArtistStudioView: View {
     @State private var samples = "None"
     @State private var rights = false
     @State private var clipName = "vela-room-small-room.m4a"
-    @State private var artworkName = "vela-room.jpg"
+    @State private var artworkName = ""
+    @State private var profilePhotoName = ""
     @State private var releaseTrackID = ""
     @State private var releaseURL = ""
     @State private var message: String?
@@ -31,6 +32,14 @@ struct ArtistStudioView: View {
             Section("Profile") {
                 Text("Invited artist studio. Sample identity: Vela Room.")
                 TextField("Short bio", text: $bio, axis: .vertical)
+                Picker("Profile photo", selection: $profilePhotoName) {
+                    Text("None").tag("")
+                    Text("Mira Vale photo").tag("mira-vale-profile.jpg")
+                    Text("Lumen Grey photo").tag("lumen-grey-profile.jpg")
+                    Text("Copper Hour photo").tag("copper-hour-profile.jpg")
+                }
+                Text("Optional. Used on the sleeve when a track has no cover.")
+                    .font(.footnote)
             }
 
             Section("Excerpt") {
@@ -41,10 +50,26 @@ struct ArtistStudioView: View {
                     Text("First Crowd").tag("vela-room-first-crowd.m4a")
                     Text("Porch Light Cipher").tag("mira-vale-porch-light-cipher.m4a")
                 }
-                Picker("Placeholder artwork", selection: $artworkName) {
-                    Text("Vela Room sleeve").tag("vela-room.jpg")
-                    Text("Mira Vale sleeve").tag("mira-vale.jpg")
-                    Text("Night Orchard sleeve").tag("night-orchard.jpg")
+                Picker("Cover art", selection: $artworkName) {
+                    Text("None").tag("")
+                    Text("Second Floor Static").tag("mira-vale-second-floor-static-cover.jpg")
+                    Text("Unhurried").tag("copper-hour-unhurried-cover.jpg")
+                    Text("After Hours Key").tag("lumen-grey-after-hours-key-cover.jpg")
+                }
+                Text("Optional. A released track uses this as its album or single cover.")
+                    .font(.footnote)
+            }
+
+            Section("Sleeve preview") {
+                sleevePreview
+                if artworkName.isEmpty && profilePhotoName.isEmpty {
+                    Text("Add a cover or profile photo so your sleeve stands out.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(previewCaption)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -134,7 +159,49 @@ struct ArtistStudioView: View {
             if bio.isEmpty {
                 bio = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.bio ?? ""
             }
+            if profilePhotoName.isEmpty {
+                profilePhotoName = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.artwork ?? ""
+            }
         }
+    }
+
+    private var previewSleeve: SleeveArt {
+        let name = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.name ?? "Vela Room"
+        let monogram = AppModel.monogram(name)
+        if !artworkName.isEmpty {
+            return SleeveArt(fill: .image(artworkName), seed: artworkName, monogram: monogram, profileStyled: false)
+        }
+        if !profilePhotoName.isEmpty {
+            return SleeveArt(fill: .image(profilePhotoName), seed: profilePhotoName, monogram: monogram, profileStyled: true)
+        }
+        return SleeveArt(fill: .placeholder, seed: "vela-room", monogram: monogram, profileStyled: false)
+    }
+
+    private var previewCaption: String {
+        if !artworkName.isEmpty { return "Sleeve uses the track cover." }
+        if !profilePhotoName.isEmpty { return "No cover yet, so the sleeve uses the profile photo." }
+        return "No cover or profile photo, so the sleeve uses the undug placeholder."
+    }
+
+    private var sleevePreview: some View {
+        RecordSleeveView(
+            sleeve: previewSleeve,
+            title: title.isEmpty ? "Untitled track" : title,
+            artistName: model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.name ?? "Vela Room",
+            genre: primary == .rap ? "Rap" : primary.title,
+            explicit: explicit,
+            progress: 0.35,
+            isPlaying: false,
+            vinylReveal: 0,
+            stampOpacity: 0,
+            showsChrome: true,
+            scrubEnabled: false,
+            onArtistTap: nil,
+            onScrub: nil
+        )
+        .frame(height: 300)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("studioSleevePreview")
     }
 
     private var canSubmit: Bool {
@@ -158,6 +225,7 @@ struct ArtistStudioView: View {
             sampleDisclosure: samples,
             clipFileName: clipName,
             artworkFileName: artworkName,
+            profilePhotoFileName: profilePhotoName,
             status: .pending,
             reviewerNote: nil,
             createdAt: Date()

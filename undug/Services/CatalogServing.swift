@@ -2,6 +2,7 @@ import Foundation
 
 protocol CatalogServing: AnyObject {
     func loadCatalog() throws -> CatalogFile
+    func reloadFromDisk()
     func clipURL(for track: Track) -> URL?
     func submit(_ submission: Submission) throws
     func submissions() -> [Submission]
@@ -30,6 +31,17 @@ final class MockCatalogService: CatalogServing {
     func loadCatalog() throws -> CatalogFile {
         applyLocalOverrides()
         return catalog
+    }
+
+    func reloadFromDisk() {
+        if let url = MediaLibrary.catalogURL(),
+           let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(CatalogFile.self, from: data) {
+            catalog = decoded
+        } else {
+            catalog = CatalogFile(artists: [], tracks: [])
+        }
+        applyLocalOverrides()
     }
 
     func clipURL(for track: Track) -> URL? {
@@ -112,15 +124,31 @@ final class MockCatalogService: CatalogServing {
         }
 
         let extraArtists = store.loadPublishedArtists()
-        for artist in extraArtists where !catalog.artists.contains(where: { $0.id == artist.id }) {
-            catalog.artists.append(artist)
+        for artist in extraArtists {
+            if let index = catalog.artists.firstIndex(where: { $0.id == artist.id }) {
+                if !artist.artwork.isEmpty {
+                    catalog.artists[index].artwork = artist.artwork
+                }
+            } else {
+                catalog.artists.append(artist)
+            }
         }
     }
 
     private func publish(_ submission: Submission) {
         var artists = store.loadPublishedArtists()
-        if !catalog.artists.contains(where: { $0.id == submission.artistID }) &&
-            !artists.contains(where: { $0.id == submission.artistID }) {
+        if let index = artists.firstIndex(where: { $0.id == submission.artistID }) {
+            if !submission.profilePhotoFileName.isEmpty {
+                artists[index].artwork = submission.profilePhotoFileName
+                store.savePublishedArtists(artists)
+            }
+        } else if var existing = catalog.artists.first(where: { $0.id == submission.artistID }) {
+            if !submission.profilePhotoFileName.isEmpty {
+                existing.artwork = submission.profilePhotoFileName
+                artists.append(existing)
+                store.savePublishedArtists(artists)
+            }
+        } else {
             artists.append(
                 Artist(
                     id: submission.artistID,
@@ -130,7 +158,7 @@ final class MockCatalogService: CatalogServing {
                     genres: [submission.primaryGenre.rawValue],
                     weeklyListeners: 0,
                     verified: true,
-                    artwork: submission.artworkFileName
+                    artwork: submission.profilePhotoFileName
                 )
             )
             store.savePublishedArtists(artists)
@@ -151,7 +179,8 @@ final class MockCatalogService: CatalogServing {
             clip: submission.clipFileName,
             durationSeconds: 30,
             status: .approved,
-            territories: ["US", "CA", "GB", "AU"]
+            territories: ["US", "CA", "GB", "AU"],
+            coverArt: submission.artworkFileName.isEmpty ? nil : submission.artworkFileName
         )
         tracks.removeAll { $0.id == track.id }
         tracks.append(track)

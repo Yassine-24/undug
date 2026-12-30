@@ -11,35 +11,41 @@ struct TodayView: View {
     @State private var showReport = false
     @State private var confirmBlock = false
     @State private var crateVisible = false
+    @State private var crateSettling = false
+    @State private var stackLanded = false
+    @State private var chromeRevealed = false
+    @State private var crateFaded = false
+    @State private var settleGeneration = 0
+
+    private var stackStartPose: Bool {
+        crateSettling && !stackLanded && !reduceMotion
+    }
+
+    /// Matches the risen top sleeve: 168pt, shifted up and right, tilted 6°.
+    private let settleScale: CGFloat = 0.494
+    private let settleOffset = CGSize(width: 10, height: -165)
+
+    private var crateOpening: Bool {
+        model.showCrateOpen && !crateVisible
+    }
 
     var body: some View {
         ZStack {
-            if model.showCrateOpen && !crateVisible {
-                CrateOpenView(
-                    artworkNames: model.crateStack.compactMap { model.artist(for: $0)?.artwork },
-                    reduceMotion: reduceMotion
-                ) {
-                    model.markCrateOpened()
-                    crateVisible = true
-                    if let track = model.currentTrack {
-                        model.play(track)
-                    }
-                }
-                .transition(.opacity)
-            } else if model.showRecap {
+            if model.showRecap && !crateOpening {
                 CrateRecapView()
-            } else if model.currentTrack != nil {
+            } else if model.currentTrack != nil || crateOpening {
                 crate
             } else {
                 emptyState
             }
         }
         .background {
-            BlurredArtworkBackground(artworkName: backgroundArtwork)
+            BlurredArtworkBackground(sleeve: backgroundSleeve)
         }
         .onAppear {
             if model.showCrateOpen {
                 model.preloadCurrentClip()
+                model.preloadCrateArtwork()
             } else if let track = model.currentTrack, model.playback.currentTrackID != track.id {
                 model.play(track)
             }
@@ -72,12 +78,12 @@ struct TodayView: View {
         }
     }
 
-    private var backgroundArtwork: String? {
+    private var backgroundSleeve: SleeveArt? {
         if let track = model.currentTrack {
-            return model.artist(for: track)?.artwork
+            return model.sleeveArt(for: track)
         }
         if let last = model.lastCrateAction, let track = model.tracksByID[last.trackID] {
-            return model.artist(for: track)?.artwork
+            return model.sleeveArt(for: track)
         }
         return nil
     }
@@ -86,31 +92,135 @@ struct TodayView: View {
         VStack(spacing: 0) {
             header
             Spacer(minLength: 10)
-            stack
-                .padding(.horizontal, 22)
+            ZStack {
+                stack
+                    .scaleEffect(stackStartPose ? settleScale : 1)
+                    .offset(stackStartPose ? settleOffset : .zero)
+                    .rotationEffect(.degrees(stackStartPose ? 6 : 0))
+                    .opacity(stackOpacity)
+                    .allowsHitTesting(!crateOpening)
+                    .accessibilityHidden(crateOpening)
+                    .zIndex(crateSettling ? 2 : 0)
+                if crateOpening {
+                    CrateOpenView(
+                        sleeves: model.crateStack.map { model.sleeveArt(for: $0) },
+                        reduceMotion: reduceMotion,
+                        sleevesHidden: false,
+                        onRiseFinished: { beginCrateSettle(skip: false) },
+                        onSkip: { beginCrateSettle(skip: true) }
+                    )
+                    .opacity(crateFaded ? 0 : 1)
+                    .allowsHitTesting(!crateSettling)
+                    .zIndex(1)
+                }
+                if crateSettling {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { finishCrateSettle(animated: true) }
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: 340, maxHeight: .infinity)
+            .padding(.horizontal, 22)
             Spacer(minLength: 10)
             controlPill
                 .padding(.bottom, 8)
+                .opacity(crateOpening ? 0 : 1)
+                .allowsHitTesting(!crateOpening)
         }
         .padding(.top, 6)
     }
 
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Today’s crate")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Palette.ivory)
-                Text("Dig deeper")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.ivoryMuted)
+    private var stackOpacity: Double {
+        if !crateOpening { return 1 }
+        if !crateSettling { return 0 }
+        return 1
+    }
+
+    private func beginCrateSettle(skip: Bool) {
+        guard crateOpening, !crateSettling else { return }
+        settleGeneration += 1
+        let generation = settleGeneration
+        let quick = skip || reduceMotion
+
+        // Pose the real card on the risen sleeve before anything fades.
+        // Animating this flag would interpolate from the hidden full-size card.
+        var snap = Transaction()
+        snap.disablesAnimations = true
+        withTransaction(snap) {
+            crateSettling = true
+            stackLanded = false
+            chromeRevealed = false
+            crateFaded = false
+        }
+
+        // Let the posed card commit for a frame before the spring, or SwiftUI
+        // interpolates from the hidden full-size card.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard generation == settleGeneration, crateOpening else { return }
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    stackLanded = true
+                    chromeRevealed = true
+                    crateFaded = true
+                }
+            } else if quick {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    stackLanded = true
+                    chromeRevealed = true
+                    crateFaded = true
+                }
+            } else {
+                withAnimation(.spring(response: 0.56, dampingFraction: 0.84)) {
+                    stackLanded = true
+                }
+                withAnimation(.easeOut(duration: 0.34)) {
+                    crateFaded = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                    guard generation == settleGeneration, crateSettling else { return }
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        chromeRevealed = true
+                    }
+                }
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 8) {
-                Text("\(model.recordsLeft) left")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(Palette.ivory)
-                    .accessibilityLabel("\(model.recordsLeft) records left")
+        }
+
+        let duration = reduceMotion ? 0.4 : (quick ? 0.32 : 0.72)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            guard generation == settleGeneration else { return }
+            finishCrateSettle(animated: false)
+        }
+    }
+
+    private func finishCrateSettle(animated: Bool) {
+        guard crateOpening else { return }
+        settleGeneration += 1
+        let apply = {
+            stackLanded = true
+            chromeRevealed = true
+            crateFaded = true
+            model.markCrateOpened()
+            crateVisible = true
+            crateSettling = false
+        }
+        if animated {
+            withAnimation(.easeOut(duration: 0.2), apply)
+        } else {
+            var snap = Transaction()
+            snap.disablesAnimations = true
+            withTransaction(snap, apply)
+        }
+        if let track = model.currentTrack {
+            model.play(track)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center) {
+                WordmarkView(light: true, height: 22)
+                Spacer()
                 Button {
                     showSettings = true
                 } label: {
@@ -120,6 +230,10 @@ struct TodayView: View {
                 }
                 .accessibilityLabel("Settings")
             }
+            Text("Today’s crate · \(model.recordsLeft) left")
+                .font(.subheadline)
+                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityLabel("Today’s crate, \(model.recordsLeft) records left")
         }
         .padding(.horizontal, 24)
     }
@@ -131,13 +245,9 @@ struct TodayView: View {
                 if let artist = model.artist(for: track) {
                     let isTop = index == 0
                     sleeveCard(track: track, artist: artist, isTop: isTop)
-                        .scaleEffect(isTop ? 1 : (index == 1 ? 0.94 : 0.88))
-                        .offset(
-                            x: isTop ? 0 : (index == 1 ? -16 : 20),
-                            y: isTop ? 0 : (index == 1 ? 16 : 30)
-                        )
-                        .rotationEffect(.degrees(isTop ? 0 : (index == 1 ? -6 : 7)))
-                        .opacity(isTop ? 1 : (index == 1 ? 0.82 : 0.55))
+                        .scaleEffect(isTop ? 1 : (index == 1 ? 0.96 : 0.92))
+                        .offset(y: isTop ? 0 : (index == 1 ? -22 : -40))
+                        .opacity(stackStartPose && !isTop ? 0 : (isTop ? 1 : (index == 1 ? 0.88 : 0.62)))
                         .zIndex(Double(cards.count - index))
                         .allowsHitTesting(isTop)
                 }
@@ -145,7 +255,7 @@ struct TodayView: View {
 
             if let flying, let artist = model.artist(for: flying.track) {
                 RecordSleeveView(
-                    artworkName: artist.artwork,
+                    sleeve: model.sleeveArt(for: flying.track),
                     title: flying.track.title,
                     artistName: artist.name,
                     genre: flying.track.crateGenreLabel,
@@ -175,7 +285,7 @@ struct TodayView: View {
         let progress = model.playback.currentTrackID == track.id ? model.playback.progress : 0
         let dugProgress = min(1, max(0, drag.width / 120))
         return RecordSleeveView(
-            artworkName: artist.artwork,
+            sleeve: model.sleeveArt(for: track),
             title: track.title,
             artistName: artist.name,
             genre: track.crateGenreLabel,
@@ -184,8 +294,9 @@ struct TodayView: View {
             isPlaying: isTop && playing,
             vinylReveal: isTop ? dugProgress : 0,
             stampOpacity: isTop ? dugProgress : 0,
-            showsChrome: isTop,
+            showsChrome: isTop && (!crateOpening || chromeRevealed),
             scrubEnabled: isTop,
+            cornerRadius: stackStartPose && isTop ? 16.2 : 22,
             onArtistTap: { showArtist = true },
             onScrub: { value, active in
                 model.playback.setScrubbing(active)

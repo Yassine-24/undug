@@ -376,7 +376,7 @@ def write_catalog() -> None:
         artists.append(
             {
                 **artist,
-                "artwork": f"{artist['id']}.jpg",
+                "artwork": "" if artist["id"] in {"nia-rowe", "rio-paloma", "vela-room", "opal-circuit"} else f"{artist['id']}-profile.jpg",
             }
         )
 
@@ -402,6 +402,16 @@ def write_catalog() -> None:
                 "territories": ["US", "CA", "GB", "AU"],
             }
         )
+        covers = {
+            "mira-vale-second-floor-static": "mira-vale-second-floor-static-cover.jpg",
+            "lumen-grey-after-hours-key": "lumen-grey-after-hours-key-cover.jpg",
+            "northline-night-bus": "northline-night-bus-cover.jpg",
+            "ada-sol-open-window": "ada-sol-open-window-cover.jpg",
+            "paper-lantern-tape-hiss": "paper-lantern-tape-hiss-cover.jpg",
+            "copper-hour-unhurried": "copper-hour-unhurried-cover.jpg",
+        }
+        if track_id in covers:
+            tracks[-1]["coverArt"] = covers[track_id]
 
     CATALOG.write_text(json.dumps({"artists": artists, "tracks": tracks}, indent=2) + "\n")
 

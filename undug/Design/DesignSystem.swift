@@ -94,22 +94,19 @@ struct GenreChip: View {
 struct SleeveImage: View {
     var artworkName: String
     var cornerRadius: CGFloat = 18
+    var monogram: String = ""
 
     var body: some View {
         Color.clear
             .overlay {
-                if let image = MediaLibrary.artwork(named: artworkName) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    ZStack {
-                        Palette.charcoalSoft
-                        Image(systemName: "opticaldisc")
-                            .font(.largeTitle)
-                            .foregroundStyle(Palette.chartreuse)
-                    }
-                }
+                SleeveMedia(
+                    sleeve: SleeveArt(
+                        fill: artworkName.isEmpty ? .placeholder : .image(artworkName),
+                        seed: artworkName.isEmpty ? monogram : artworkName,
+                        monogram: monogram,
+                        profileStyled: false
+                    )
+                )
             }
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -138,12 +135,31 @@ enum MediaLibrary {
         return nil
     }
 
+    private static var artworkCache: [String: UIImage] = [:]
+
     static func artwork(named name: String) -> UIImage? {
+        guard !name.isEmpty else { return nil }
+        if let cached = artworkCache[name] { return cached }
+        let image: UIImage?
         if let documents = artworkFromDocuments(named: name) {
-            return documents
+            image = documents
+        } else if let url = url(for: name, subdirectory: "Artwork") {
+            image = UIImage(contentsOfFile: url.path)
+        } else {
+            image = nil
         }
-        guard let url = url(for: name, subdirectory: "Artwork") else { return nil }
-        return UIImage(contentsOfFile: url.path)
+        if let image {
+            let ready = image.preparingForDisplay() ?? image
+            artworkCache[name] = ready
+            return ready
+        }
+        return nil
+    }
+
+    static func preloadArtwork(named names: [String]) {
+        for name in names where !name.isEmpty {
+            _ = artwork(named: name)
+        }
     }
 
     static func clipURL(named name: String) -> URL? {

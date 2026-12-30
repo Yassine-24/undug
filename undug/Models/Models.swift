@@ -94,7 +94,26 @@ struct Artist: Identifiable, Codable, Hashable {
     var genres: [String]
     var weeklyListeners: Int
     var verified: Bool
+    /// Profile photo filename. Empty when the artist has not added one.
     var artwork: String
+}
+
+enum SleeveFill: Equatable, Hashable {
+    case image(String)
+    case placeholder
+}
+
+struct SleeveArt: Equatable, Hashable {
+    var fill: SleeveFill
+    var seed: String
+    var monogram: String
+    /// Profile photos are cropped and vignetted so they read as a sleeve.
+    var profileStyled: Bool
+
+    var imageName: String? {
+        if case .image(let name) = fill { return name }
+        return nil
+    }
 }
 
 struct Track: Identifiable, Codable, Hashable {
@@ -112,6 +131,8 @@ struct Track: Identifiable, Codable, Hashable {
     var durationSeconds: Int
     var status: TrackStatus
     var territories: [String]
+    /// Track cover uploaded by the artist. Nil falls back to the profile photo.
+    var coverArt: String? = nil
 
     var genres: [Genre] {
         [Genre.parse(primaryGenre), Genre.parse(secondaryGenre)].compactMap { $0 }
@@ -214,10 +235,83 @@ struct Submission: Identifiable, Codable, Hashable {
     var contributors: String
     var sampleDisclosure: String
     var clipFileName: String
+    /// Optional track cover. Empty when the artist did not add one.
     var artworkFileName: String
+    var profilePhotoFileName: String = ""
     var status: SubmissionStatus
     var reviewerNote: String?
     var createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, artistID, title, primaryGenre, secondaryGenre, descriptors, explicit
+        case unreleased, plannedReleaseDate, bio, rightsAttested, contributors, sampleDisclosure
+        case clipFileName, artworkFileName, profilePhotoFileName, status, reviewerNote, createdAt
+    }
+
+    init(
+        id: String,
+        artistID: String,
+        title: String,
+        primaryGenre: Genre,
+        secondaryGenre: Genre?,
+        descriptors: [String],
+        explicit: Bool,
+        unreleased: Bool,
+        plannedReleaseDate: String?,
+        bio: String,
+        rightsAttested: Bool,
+        contributors: String,
+        sampleDisclosure: String,
+        clipFileName: String,
+        artworkFileName: String,
+        profilePhotoFileName: String = "",
+        status: SubmissionStatus,
+        reviewerNote: String?,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.artistID = artistID
+        self.title = title
+        self.primaryGenre = primaryGenre
+        self.secondaryGenre = secondaryGenre
+        self.descriptors = descriptors
+        self.explicit = explicit
+        self.unreleased = unreleased
+        self.plannedReleaseDate = plannedReleaseDate
+        self.bio = bio
+        self.rightsAttested = rightsAttested
+        self.contributors = contributors
+        self.sampleDisclosure = sampleDisclosure
+        self.clipFileName = clipFileName
+        self.artworkFileName = artworkFileName
+        self.profilePhotoFileName = profilePhotoFileName
+        self.status = status
+        self.reviewerNote = reviewerNote
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        artistID = try container.decode(String.self, forKey: .artistID)
+        title = try container.decode(String.self, forKey: .title)
+        primaryGenre = try container.decode(Genre.self, forKey: .primaryGenre)
+        secondaryGenre = try container.decodeIfPresent(Genre.self, forKey: .secondaryGenre)
+        descriptors = try container.decode([String].self, forKey: .descriptors)
+        explicit = try container.decode(Bool.self, forKey: .explicit)
+        unreleased = try container.decode(Bool.self, forKey: .unreleased)
+        plannedReleaseDate = try container.decodeIfPresent(String.self, forKey: .plannedReleaseDate)
+        bio = try container.decode(String.self, forKey: .bio)
+        rightsAttested = try container.decode(Bool.self, forKey: .rightsAttested)
+        contributors = try container.decode(String.self, forKey: .contributors)
+        sampleDisclosure = try container.decode(String.self, forKey: .sampleDisclosure)
+        clipFileName = try container.decode(String.self, forKey: .clipFileName)
+        artworkFileName = try container.decodeIfPresent(String.self, forKey: .artworkFileName) ?? ""
+        profilePhotoFileName = try container.decodeIfPresent(String.self, forKey: .profilePhotoFileName) ?? ""
+        status = try container.decode(SubmissionStatus.self, forKey: .status)
+        reviewerNote = try container.decodeIfPresent(String.self, forKey: .reviewerNote)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+    }
 }
 
 struct ContentReport: Identifiable, Codable, Hashable {

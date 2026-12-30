@@ -19,6 +19,7 @@ final class AppModel {
     var lastError: String?
     var lastCrateAction: CrateAction?
     var demoMidSwipe = false
+    var pendingStudio = false
     var playbackIsPlaying = false
     var playbackProgress = 0.0
     var playbackTrackID: String?
@@ -122,6 +123,40 @@ final class AppModel {
 
     func artist(for track: Track) -> Artist? {
         artistsByID[track.artistId]
+    }
+
+    func sleeveArt(for track: Track) -> SleeveArt {
+        let artist = artist(for: track)
+        let monogram = Self.monogram(artist?.name ?? track.title)
+        if let cover = track.coverArt, !cover.isEmpty, MediaLibrary.artwork(named: cover) != nil {
+            return SleeveArt(fill: .image(cover), seed: track.id, monogram: monogram, profileStyled: false)
+        }
+        if let artist, !artist.artwork.isEmpty, MediaLibrary.artwork(named: artist.artwork) != nil {
+            return SleeveArt(fill: .image(artist.artwork), seed: artist.id, monogram: monogram, profileStyled: true)
+        }
+        return SleeveArt(fill: .placeholder, seed: artist?.id ?? track.id, monogram: monogram, profileStyled: false)
+    }
+
+    func profileArt(for artist: Artist) -> SleeveArt {
+        let monogram = Self.monogram(artist.name)
+        if !artist.artwork.isEmpty, MediaLibrary.artwork(named: artist.artwork) != nil {
+            return SleeveArt(fill: .image(artist.artwork), seed: artist.id, monogram: monogram, profileStyled: true)
+        }
+        return SleeveArt(fill: .placeholder, seed: artist.id, monogram: monogram, profileStyled: false)
+    }
+
+    func preloadCrateArtwork() {
+        let names = crateStack.flatMap { track -> [String] in
+            let art = sleeveArt(for: track)
+            return [art.imageName].compactMap { $0 }
+        }
+        MediaLibrary.preloadArtwork(named: names)
+    }
+
+    static func monogram(_ name: String) -> String {
+        let parts = name.split(separator: " ").prefix(2)
+        let letters = parts.compactMap { $0.first }.map(String.init)
+        return letters.joined().uppercased()
     }
 
     func playableTrack(id: String) -> Track? {
@@ -596,6 +631,13 @@ final class AppModel {
             follows = []
             blocked = []
             dailySet = nil
+            skipCounts = [:]
+            heard = [:]
+            firstListenArtists = []
+            submissions = []
+            reports = []
+            catalogService.reloadFromDisk()
+            catalog = (try? catalogService.loadCatalog()) ?? catalog
         }
         if args.contains("-undugDemoListener") {
             profile = ListenerProfile(
@@ -630,6 +672,14 @@ final class AppModel {
         }
         if let index = args.firstIndex(of: "-undugArtist"), args.indices.contains(index + 1) {
             pendingArtistID = args[index + 1]
+        }
+        if args.contains("-undugStudio") {
+            profile.ageBand = .adult
+            profile.onboardingComplete = true
+            profile.artistInviteUnlocked = true
+            profile.artistIdentityID = "vela-room"
+            persistProfile()
+            pendingStudio = true
         }
     }
 

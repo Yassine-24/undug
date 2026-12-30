@@ -61,6 +61,12 @@ struct MainTabView: View {
             SettingsView()
         }
         .sheet(isPresented: Binding(
+            get: { model.pendingStudio },
+            set: { model.pendingStudio = $0 }
+        )) {
+            NavigationStack { ArtistStudioView() }
+        }
+        .sheet(isPresented: Binding(
             get: { model.pendingArtistID != nil },
             set: { if !$0 { model.pendingArtistID = nil } }
         )) {

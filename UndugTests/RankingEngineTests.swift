@@ -42,6 +42,24 @@ final class RankingEngineTests: XCTestCase {
         XCTAssertEqual(Set(picks.map(\.artistId)).count, picks.count)
         XCTAssertFalse(picks.contains(where: { $0.artistId == "edm" }), "A rap listener should not be filled with unrelated EDM")
         XCTAssertTrue(picks.contains(where: { $0.artistId == "low" }), "Low-exposure matching artists should be able to appear")
+
+        let again = RankingEngine.build(
+            RankingInput(
+                artists: artists,
+                tracks: tracks,
+                profile: profile,
+                saved: [],
+                follows: [],
+                blocked: [],
+                skipCounts: [:],
+                heard: [:],
+                excludedTrackIDs: [],
+                excludedArtistIDs: [],
+                count: 5,
+                now: Date()
+            )
+        )
+        XCTAssertEqual(picks.map(\.id), again.map(\.id), "The same day's crate should stay stable")
     }
 
     func testTeenPersonalizationOffIgnoresSaves() {

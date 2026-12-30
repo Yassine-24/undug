@@ -10,7 +10,7 @@
       ],
       "weeklyListeners": 4,
       "verified": true,
-      "artwork": "mira-vale.jpg"
+      "artwork": "mira-vale-profile.jpg"
     },
     {
       "id": "northline",
@@ -22,7 +22,7 @@
       ],
       "weeklyListeners": 86,
       "verified": true,
-      "artwork": "northline.jpg"
+      "artwork": "northline-profile.jpg"
     },
     {
       "id": "kade-orin",
@@ -34,7 +34,7 @@
       ],
       "weeklyListeners": 41,
       "verified": true,
-      "artwork": "kade-orin.jpg"
+      "artwork": "kade-orin-profile.jpg"
     },
     {
       "id": "sable-circuit",
@@ -47,7 +47,7 @@
       ],
       "weeklyListeners": 22,
       "verified": true,
-      "artwork": "sable-circuit.jpg"
+      "artwork": "sable-circuit-profile.jpg"
     },
     {
       "id": "lumen-grey",
@@ -59,7 +59,7 @@
       ],
       "weeklyListeners": 63,
       "verified": true,
-      "artwork": "lumen-grey.jpg"
+      "artwork": "lumen-grey-profile.jpg"
     },
     {
       "id": "ada-sol",
@@ -71,7 +71,7 @@
       ],
       "weeklyListeners": 118,
       "verified": true,
-      "artwork": "ada-sol.jpg"
+      "artwork": "ada-sol-profile.jpg"
     },
     {
       "id": "velvet-pier",
@@ -83,7 +83,7 @@
       ],
       "weeklyListeners": 9,
       "verified": true,
-      "artwork": "velvet-pier.jpg"
+      "artwork": "velvet-pier-profile.jpg"
     },
     {
       "id": "nia-rowe",
@@ -95,7 +95,7 @@
       ],
       "weeklyListeners": 3,
       "verified": true,
-      "artwork": "nia-rowe.jpg"
+      "artwork": ""
     },
     {
       "id": "paper-lantern",
@@ -107,7 +107,7 @@
       ],
       "weeklyListeners": 27,
       "verified": true,
-      "artwork": "paper-lantern.jpg"
+      "artwork": "paper-lantern-profile.jpg"
     },
     {
       "id": "soft-static",
@@ -119,7 +119,7 @@
       ],
       "weeklyListeners": 14,
       "verified": true,
-      "artwork": "soft-static.jpg"
+      "artwork": "soft-static-profile.jpg"
     },
     {
       "id": "elm-radio",
@@ -132,7 +132,7 @@
       ],
       "weeklyListeners": 51,
       "verified": true,
-      "artwork": "elm-radio.jpg"
+      "artwork": "elm-radio-profile.jpg"
     },
     {
       "id": "rio-paloma",
@@ -144,7 +144,7 @@
       ],
       "weeklyListeners": 2,
       "verified": true,
-      "artwork": "rio-paloma.jpg"
+      "artwork": ""
     },
     {
       "id": "night-orchard",
@@ -156,7 +156,7 @@
       ],
       "weeklyListeners": 74,
       "verified": true,
-      "artwork": "night-orchard.jpg"
+      "artwork": "night-orchard-profile.jpg"
     },
     {
       "id": "halo-drift",
@@ -169,7 +169,7 @@
       ],
       "weeklyListeners": 33,
       "verified": true,
-      "artwork": "halo-drift.jpg"
+      "artwork": "halo-drift-profile.jpg"
     },
     {
       "id": "bass-meridian",
@@ -181,7 +181,7 @@
       ],
       "weeklyListeners": 95,
       "verified": true,
-      "artwork": "bass-meridian.jpg"
+      "artwork": "bass-meridian-profile.jpg"
     },
     {
       "id": "vela-room",
@@ -193,7 +193,7 @@
       ],
       "weeklyListeners": 1,
       "verified": true,
-      "artwork": "vela-room.jpg"
+      "artwork": ""
     },
     {
       "id": "marrow-tide",
@@ -206,7 +206,7 @@
       ],
       "weeklyListeners": 18,
       "verified": true,
-      "artwork": "marrow-tide.jpg"
+      "artwork": "marrow-tide-profile.jpg"
     },
     {
       "id": "glass-frequency",
@@ -219,7 +219,7 @@
       ],
       "weeklyListeners": 11,
       "verified": true,
-      "artwork": "glass-frequency.jpg"
+      "artwork": "glass-frequency-profile.jpg"
     },
     {
       "id": "copper-hour",
@@ -232,7 +232,7 @@
       ],
       "weeklyListeners": 7,
       "verified": true,
-      "artwork": "copper-hour.jpg"
+      "artwork": "copper-hour-profile.jpg"
     },
     {
       "id": "june-harbor",
@@ -245,7 +245,7 @@
       ],
       "weeklyListeners": 6,
       "verified": true,
-      "artwork": "june-harbor.jpg"
+      "artwork": "june-harbor-profile.jpg"
     },
     {
       "id": "red-ledger",
@@ -257,7 +257,7 @@
       ],
       "weeklyListeners": 38,
       "verified": true,
-      "artwork": "red-ledger.jpg"
+      "artwork": "red-ledger-profile.jpg"
     },
     {
       "id": "opal-circuit",
@@ -269,7 +269,7 @@
       ],
       "weeklyListeners": 5,
       "verified": true,
-      "artwork": "opal-circuit.jpg"
+      "artwork": ""
     },
     {
       "id": "silver-interval",
@@ -281,7 +281,7 @@
       ],
       "weeklyListeners": 12,
       "verified": true,
-      "artwork": "silver-interval.jpg"
+      "artwork": "silver-interval-profile.jpg"
     },
     {
       "id": "low-atlas",
@@ -294,7 +294,7 @@
       ],
       "weeklyListeners": 8,
       "verified": true,
-      "artwork": "low-atlas.jpg"
+      "artwork": "low-atlas-profile.jpg"
     }
   ],
   "tracks": [
@@ -342,7 +342,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "coverArt": "mira-vale-second-floor-static-cover.jpg"
     },
     {
       "id": "northline-night-bus",
@@ -365,7 +366,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "coverArt": "northline-night-bus-cover.jpg"
     },
     {
       "id": "northline-cold-open",
@@ -504,7 +506,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "coverArt": "lumen-grey-after-hours-key-cover.jpg"
     },
     {
       "id": "lumen-grey-hold-the-note",
@@ -550,7 +553,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "coverArt": "ada-sol-open-window-cover.jpg"
     },
     {
       "id": "ada-sol-bright-room",
@@ -688,7 +692,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "coverArt": "paper-lantern-tape-hiss-cover.jpg"
     },
     {
       "id": "paper-lantern-off-grid",
@@ -1149,7 +1154,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "coverArt": "copper-hour-unhurried-cover.jpg"
     },
     {
       "id": "copper-hour-copper-demo",

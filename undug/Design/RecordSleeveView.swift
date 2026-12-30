@@ -1,16 +1,14 @@
 import SwiftUI
 
 struct BlurredArtworkBackground: View {
-    var artworkName: String?
+    var sleeve: SleeveArt?
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Palette.charcoal
-                if let artworkName, let image = MediaLibrary.artwork(named: artworkName) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                if let sleeve {
+                    SleeveMedia(sleeve: sleeve)
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                         .blur(radius: 56)
@@ -86,7 +84,7 @@ struct VinylDisc: View {
 }
 
 struct RecordSleeveView: View {
-    var artworkName: String
+    var sleeve: SleeveArt
     var title: String
     var artistName: String
     var genre: String
@@ -97,6 +95,7 @@ struct RecordSleeveView: View {
     var stampOpacity: Double
     var showsChrome: Bool
     var scrubEnabled: Bool
+    var cornerRadius: CGFloat = 22
     var onArtistTap: (() -> Void)?
     var onScrub: ((Double, Bool) -> Void)?
 
@@ -107,7 +106,7 @@ struct RecordSleeveView: View {
                 VinylDisc(label: Color(red: 0.42, green: 0.28, blue: 0.18), spinning: isPlaying && showsChrome)
                     .frame(width: side * 0.94, height: side * 0.94)
                     .offset(x: side * (0.28 + 0.28 * vinylReveal))
-                    .opacity(showsChrome ? 0.98 : 0.55)
+                    .opacity(showsChrome ? 0.98 : 0)
 
                 sleeve(side: side)
             }
@@ -119,7 +118,7 @@ struct RecordSleeveView: View {
     private func sleeve(side: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
             // Media well: a looping video can replace this artwork later.
-            SleeveMedia(artworkName: artworkName)
+            SleeveMedia(sleeve: sleeve)
 
             if showsChrome {
                 LinearGradient(
@@ -190,9 +189,9 @@ struct RecordSleeveView: View {
             }
         }
         .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 24, y: 16)
@@ -242,17 +241,69 @@ struct RecordSleeveView: View {
 }
 
 struct SleeveMedia: View {
-    var artworkName: String
+    var sleeve: SleeveArt
 
     var body: some View {
         Group {
-            if let image = MediaLibrary.artwork(named: artworkName) {
+            if let name = sleeve.imageName, let image = MediaLibrary.artwork(named: name) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
+                    .overlay {
+                        if sleeve.profileStyled {
+                            LinearGradient(
+                                colors: [.black.opacity(0.08), .clear, .black.opacity(0.28)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                    }
             } else {
-                Palette.charcoalSoft
+                BrandedPlaceholderSleeve(seed: sleeve.seed, monogram: sleeve.monogram)
             }
+        }
+    }
+}
+
+struct BrandedPlaceholderSleeve: View {
+    var seed: String
+    var monogram: String
+
+    var body: some View {
+        let shift = Double(abs(seed.hashValue % 40))
+        ZStack {
+            Palette.charcoal
+            LinearGradient(
+                colors: [
+                    Color(red: 0.18, green: 0.20, blue: 0.16),
+                    Palette.charcoal,
+                    Color(red: 0.12, green: 0.13, blue: 0.11)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Circle()
+                .stroke(Palette.chartreuse.opacity(0.85), lineWidth: 10)
+                .frame(width: 168, height: 168)
+                .offset(x: 36 + shift * 0.4, y: -36)
+            Circle()
+                .stroke(Palette.ivory.opacity(0.18), lineWidth: 1)
+                .frame(width: 210, height: 210)
+                .offset(x: 36 + shift * 0.4, y: -36)
+            Text(monogram.isEmpty ? "UD" : monogram)
+                .font(.system(size: 44, weight: .bold, design: .serif))
+                .foregroundStyle(Palette.ivory)
+                .offset(x: 36 + shift * 0.4, y: -36)
+            VStack(alignment: .leading, spacing: 10) {
+                WordmarkView(light: true, height: 18)
+                Spacer()
+                Text("undug sleeve")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.ivoryMuted)
+                    .padding(.bottom, 108)
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 }

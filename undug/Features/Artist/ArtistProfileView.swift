@@ -17,7 +17,8 @@ struct ArtistProfileView: View {
             UndugBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    SleeveImage(artworkName: artist.artwork, cornerRadius: 22)
+                    SleeveMedia(sleeve: model.profileArt(for: artist))
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .aspectRatio(1, contentMode: .fit)
                     Text(artist.name)
                         .font(.largeTitle.weight(.bold))

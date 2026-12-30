@@ -115,7 +115,7 @@ struct OnboardingFlow: View {
                             Haptics.select()
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                SleeveImage(artworkName: artist.artwork, cornerRadius: 12)
+                                SleeveImage(artworkName: artist.artwork, cornerRadius: 12, monogram: AppModel.monogram(artist.name))
                                     .frame(height: 110)
                                 Text(artist.name)
                                     .font(.subheadline.weight(.semibold))
