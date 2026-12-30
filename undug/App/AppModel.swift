@@ -52,6 +52,10 @@ final class AppModel {
     var pendingCropDemo = false
     var serverStreak: Int?
     var crateSyncing = false
+    var crateGestureActive = false
+    var artistSetupComplete = false
+    var artistStatsCache: [String: (follows: Int, tracks: [ArtistTrackStats])] = [:]
+    private var pendingRemoteDecisions: [(trackID: String, dug: Bool, listenSeconds: Double)] = []
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -337,10 +341,6 @@ final class AppModel {
 
     func digCurrent() {
         guard let track = currentTrack, let dailySet else { return }
-        if usesRemoteCatalog {
-            Task { await submitRemoteDecision(track: track, dug: true) }
-            return
-        }
         let added = !isSaved(track)
         if added {
             dig(track)
@@ -357,14 +357,13 @@ final class AppModel {
         Haptics.light()
         pulseRimGlow()
         advanceCrate()
+        if usesRemoteCatalog {
+            enqueueRemoteDecision(trackID: track.id, dug: true)
+        }
     }
 
     func skipCurrent() {
         guard let track = currentTrack, let dailySet else { return }
-        if usesRemoteCatalog {
-            Task { await submitRemoteDecision(track: track, dug: false) }
-            return
-        }
         recordSkipIfNeeded()
         recordDecision(track: track, dug: false, extras: false)
         lastCrateAction = CrateAction(
@@ -378,13 +377,12 @@ final class AppModel {
         analytics.log(AnalyticsName.skip, properties: ["trackID": track.id, "artistID": track.artistId])
         Haptics.light()
         advanceCrate()
+        if usesRemoteCatalog {
+            enqueueRemoteDecision(trackID: track.id, dug: false)
+        }
     }
 
     func undoLastCrateAction() {
-        if usesRemoteCatalog {
-            Task { await undoRemoteDecision() }
-            return
-        }
         guard let action = lastCrateAction, var dailySet else { return }
         dailySet.currentIndex = action.index
         dailySet.recapSeen = false
@@ -399,61 +397,48 @@ final class AppModel {
         }
         lastCrateAction = nil
         store.saveLastCrateAction(nil)
+        if usesRemoteCatalog {
+            Task { await undoRemoteDecision() }
+        }
         if let track = currentTrack {
             play(track)
         }
     }
 
-    private func submitRemoteDecision(track: Track, dug: Bool) async {
+    private func enqueueRemoteDecision(trackID: String, dug: Bool) {
+        pendingRemoteDecisions.append((trackID, dug, playback.activeSeconds))
+        Task { await flushRemoteDecisions() }
+    }
+
+    private func flushRemoteDecisions() async {
         guard !crateSyncing else { return }
         crateSyncing = true
         defer { crateSyncing = false }
-        do {
-            let crate = dug
-                ? try await APIClient.shared.dig(trackID: track.id, listenSeconds: playback.activeSeconds)
-                : try await APIClient.shared.skip(trackID: track.id, listenSeconds: playback.activeSeconds)
-            applyRemoteCrate(crate)
-            if dug { dig(track) }
-            lastCrateAction = CrateAction(
-                trackID: track.id,
-                index: max(0, crate.currentIndex - 1),
-                showingExtras: false,
-                dug: dug,
-                addedDug: dug
-            )
-            store.saveLastCrateAction(lastCrateAction)
-            Haptics.light()
-            if dug { pulseRimGlow() }
-            if let next = currentTrack { play(next) }
-            if let savedRemote = try? await APIClient.shared.dug() {
-                saved = savedRemote
-                store.saveSaved(saved)
+        while !pendingRemoteDecisions.isEmpty {
+            let next = pendingRemoteDecisions.removeFirst()
+            do {
+                let crate = next.dug
+                    ? try await APIClient.shared.dig(trackID: next.trackID, listenSeconds: next.listenSeconds)
+                    : try await APIClient.shared.skip(trackID: next.trackID, listenSeconds: next.listenSeconds)
+                applyRemoteCrate(crate, preserveLocalProgress: true)
+            } catch {
+                lastError = error.localizedDescription
+                pendingRemoteDecisions.insert(next, at: 0)
+                await reconcileFromServer(forceCrate: true)
+                return
             }
-        } catch {
-            lastError = error.localizedDescription
-            await reconcileFromServer()
         }
     }
 
     private func undoRemoteDecision() async {
-        guard !crateSyncing else { return }
-        crateSyncing = true
-        defer { crateSyncing = false }
         do {
             let crate = try await APIClient.shared.undo()
-            applyRemoteCrate(crate)
-            lastCrateAction = nil
-            store.saveLastCrateAction(nil)
-            if let savedRemote = try? await APIClient.shared.dug() {
-                saved = savedRemote
-                store.saveSaved(saved)
-            }
-            showRecap = crate.recapSeen
-            showCrateFinish = false
+            applyRemoteCrate(crate, preserveLocalProgress: false)
+            applyFinishedCratePresentation()
             if let track = currentTrack { play(track) }
         } catch {
             lastError = error.localizedDescription
-            await reconcileFromServer()
+            await reconcileFromServer(forceCrate: true)
         }
     }
 
@@ -568,6 +553,7 @@ final class AppModel {
     }
 
     func artistStats(for artistID: String) -> (follows: Int, tracks: [ArtistTrackStats]) {
+        if let cached = artistStatsCache[artistID] { return cached }
         let events = analytics.events()
         let follows = events.filter { $0.name == AnalyticsName.follow && $0.properties["artistID"] == artistID }.count
         let tracks = catalog.tracks.filter { $0.artistId == artistID && $0.status == .approved }.map { track in
@@ -777,6 +763,14 @@ final class AppModel {
     }
 
     func withdrawSubmission(_ submission: Submission) {
+        if usesRemoteCatalog {
+            Task {
+                try? await APIClient.shared.withdrawSubmission(submission.id)
+                await refreshArtistWorkspace()
+                await refreshRemoteCatalog()
+            }
+            return
+        }
         var copy = submission
         copy.status = .withdrawn
         try? catalogService.updateSubmission(copy)
@@ -866,7 +860,7 @@ final class AppModel {
 
     func handleForeground() {
         if usesRemoteCatalog {
-            Task { await reconcileFromServer() }
+            Task { await reconcileFromServer(forceCrate: !crateGestureActive && pendingRemoteDecisions.isEmpty) }
             return
         }
         let today = DayKey.make()
@@ -1505,14 +1499,14 @@ final class AppModel {
         store.saveDailySet(dailySet)
     }
 
-    func signUp(email: String, username: String, password: String, ageConfirmed: Bool) async {
+    func signUp(email: String, username: String, password: String, ageConfirmed: Bool, role: String) async {
         lastError = nil
         guard ageConfirmed else {
             lastError = "Confirm you are 18 or older and agree to the Terms and Privacy Policy."
             return
         }
         do {
-            let response = try await APIClient.shared.signup(email: email, username: username, password: password)
+            let response = try await APIClient.shared.signup(email: email, username: username, password: password, role: role)
             APIClient.memoryToken = response.token
             KeychainStore.saveToken(response.token)
             applyAuth(response.user)
@@ -1571,7 +1565,7 @@ final class AppModel {
         await reconcileFromServer()
     }
 
-    func reconcileFromServer() async {
+    func reconcileFromServer(forceCrate: Bool = true) async {
         guard usesRemoteCatalog || KeychainStore.loadToken() != nil else { return }
         do {
             try? await APIClient.shared.updateProfile(["timezone": TimeZone.current.identifier])
@@ -1587,10 +1581,7 @@ final class AppModel {
             profile.bio = state.profile.bio ?? ""
             notificationsEnabled = state.profile.notificationsEnabled
             store.saveNotificationsEnabled(notificationsEnabled)
-            if let artistView = state.profile.artistView {
-                artistViewEnabled = artistView
-                store.saveArtistView(artistView)
-            }
+            artistViewEnabled = state.user.role == "artist" || state.user.role == "admin"
             persistProfile()
             saved = state.saved
             store.saveSaved(saved)
@@ -1602,17 +1593,72 @@ final class AppModel {
             store.saveCrateHistory(crateHistory)
             serverStreak = state.streak
             await refreshRemoteCatalog()
-            if let crate = state.crate {
-                applyRemoteCrate(crate)
-                showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty
-                showRecap = crate.recapSeen
-                showCrateFinish = false
-            } else if state.profile.onboardingComplete {
-                await refreshRemoteCrate(force: true)
+            await refreshArtistWorkspace()
+            if forceCrate, !crateGestureActive, pendingRemoteDecisions.isEmpty {
+                if let crate = state.crate {
+                    applyRemoteCrate(crate, preserveLocalProgress: false)
+                    showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty && crate.currentIndex == 0
+                    applyFinishedCratePresentation()
+                } else if state.profile.onboardingComplete {
+                    await refreshRemoteCrate(force: true)
+                }
             }
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    var isArtistAccount: Bool {
+        currentUser?.role == "artist" || currentUser?.role == "admin" || profile.role == "artist"
+    }
+
+    var crateIsFinished: Bool {
+        guard let dailySet, !dailySet.trackIDs.isEmpty else { return false }
+        return dailySet.currentIndex >= dailySet.trackIDs.count
+    }
+
+    private func applyFinishedCratePresentation() {
+        if crateIsFinished {
+            showCrateOpen = false
+            if !showCrateFinish {
+                showRecap = true
+            }
+        } else {
+            showRecap = false
+            showCrateFinish = false
+        }
+    }
+
+    func refreshArtistWorkspace() async {
+        guard isArtistAccount else { return }
+        if let remote = try? await APIClient.shared.submissions() {
+            submissions = remote
+        }
+        if let artistID = profile.artistIdentityID, let stats = try? await APIClient.shared.artistStats(artistID) {
+            artistStatsCache[artistID] = stats
+        }
+    }
+
+    func completeArtistSetup(name: String, bio: String, genres: [Genre], links: String, photo: Data?) async -> String? {
+        do {
+            try await APIClient.shared.updateArtistProfile(bio: bio, name: name, links: links, genres: genres.map(\.rawValue))
+            if let photo {
+                try await APIClient.shared.uploadArtistPhoto(photo)
+            }
+            try await APIClient.shared.updateProfile(["onboardingComplete": true, "displayName": name, "bio": bio])
+            profile.onboardingComplete = true
+            persistProfile()
+            await reconcileFromServer()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func skipArtistSetup() async {
+        try? await APIClient.shared.updateProfile(["onboardingComplete": true])
+        profile.onboardingComplete = true
+        persistProfile()
     }
 
     private func applyAuth(_ user: APIUser) {
@@ -1688,14 +1734,17 @@ final class AppModel {
         do {
             let crate = try await APIClient.shared.crateToday()
             applyRemoteCrate(crate)
-            showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty
-            showRecap = crate.recapSeen
+            showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty && crate.currentIndex == 0
+            applyFinishedCratePresentation()
         } catch {
             lastError = error.localizedDescription
         }
     }
 
-    private func applyRemoteCrate(_ crate: CrateResponse) {
+    private func applyRemoteCrate(_ crate: CrateResponse, preserveLocalProgress: Bool = false) {
+        if preserveLocalProgress, let dailySet, dailySet.dateKey == crate.dateKey, dailySet.currentIndex > crate.currentIndex {
+            return
+        }
         let set = DailySet(
             dateKey: crate.dateKey,
             trackIDs: crate.trackIDs,
@@ -1741,6 +1790,7 @@ enum AppTab: Hashable {
     case today
     case dug
     case you
+    case post
 }
 
 /// Survives AppModel recreation during the first cold launch so the wordmark does not restart.

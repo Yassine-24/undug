@@ -10,7 +10,7 @@
     "seed": "tsx src/seed.ts",
     "seed:remove-demo": "tsx src/remove-demo.ts",
     "admin:create": "tsx src/create-admin.ts",
-    "test": "tsx --test test/crate.test.ts"
+    "test": "tsx --test --test-concurrency=1 test/*.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.2",

@@ -96,7 +96,6 @@ before(async () => {
 
 after(async () => {
   await app.close();
-  await pool.end();
 });
 
 test("restart mid-crate does not yield extra picks", async () => {

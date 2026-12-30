@@ -47,6 +47,8 @@ struct TodayView: View {
                 )
             } else if model.showRecap && !crateOpening {
                 CrateRecapView()
+            } else if model.crateIsFinished && !crateOpening {
+                crateDoneState
             } else if model.currentTrack != nil || crateOpening {
                 crate
             } else {
@@ -494,6 +496,7 @@ struct TodayView: View {
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 16)
             .onChanged { value in
+                model.crateGestureActive = true
                 drag = value.translation
                 let crossed = abs(value.translation.width) > 110
                 if crossed && !crossedThreshold {
@@ -504,6 +507,7 @@ struct TodayView: View {
                 }
             }
             .onEnded { value in
+                model.crateGestureActive = false
                 crossedThreshold = false
                 if value.translation.width > 110 {
                     commit(dug: true)
@@ -609,6 +613,24 @@ struct TodayView: View {
             }
         }
         .padding(28)
+    }
+
+    private var crateDoneState: some View {
+        VStack(spacing: 16) {
+            Text("Crate done")
+                .font(.largeTitle.weight(.bold))
+                .foregroundStyle(Palette.ivory)
+            Text("Come back tomorrow for a new crate.")
+                .foregroundStyle(Palette.ivoryMuted)
+            Button("See recap") {
+                model.showRecap = true
+            }
+            .font(.headline)
+            .foregroundStyle(Palette.warmHighlight)
+            .accessibilityIdentifier("openCrateRecap")
+        }
+        .padding(28)
+        .accessibilityIdentifier("crateDone")
     }
 }
 

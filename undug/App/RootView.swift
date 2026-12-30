@@ -11,6 +11,8 @@ struct RootView: View {
             Group {
                 if !model.signedIn {
                     AuthFlow()
+                } else if model.isArtistAccount && !model.profile.onboardingComplete {
+                    ArtistSetupFlow()
                 } else if !model.profile.onboardingComplete {
                     OnboardingFlow()
                 } else {
@@ -67,7 +69,15 @@ struct MainTabView: View {
             }
 
             Group {
-                if model.selectedTab == .today {
+                if model.isArtistAccount {
+                    if model.selectedTab == .post {
+                        PostSongFlow(embedded: true)
+                    } else if model.selectedTab == .you {
+                        YouView()
+                    } else {
+                        NavigationStack { ArtistStudioView() }
+                    }
+                } else if model.selectedTab == .today {
                     TodayView(
                         showSettings: $showSettings,
                         wordmarkNamespace: wordmarkNamespace,
@@ -126,9 +136,15 @@ struct MainTabView: View {
 
     private var glassTabBar: some View {
         HStack(spacing: 8) {
-            tabButton(title: "Today", system: "square.stack", tab: .today)
-            tabButton(title: "Dug", system: "opticaldisc", tab: .dug)
-            tabButton(title: "You", system: "person.crop.circle", tab: .you)
+            if model.isArtistAccount {
+                tabButton(title: "Studio", system: "music.note.house", tab: .today)
+                tabButton(title: "Post", system: "plus.circle.fill", tab: .post)
+                tabButton(title: "You", system: "person.crop.circle", tab: .you)
+            } else {
+                tabButton(title: "Today", system: "square.stack", tab: .today)
+                tabButton(title: "Dug", system: "opticaldisc", tab: .dug)
+                tabButton(title: "You", system: "person.crop.circle", tab: .you)
+            }
         }
         .padding(6)
         .undugGlass(in: Capsule(), glow: model.rimGlowBoost ? 1 : 0.55)
@@ -160,6 +176,6 @@ struct MainTabView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(tab == .today ? "tabToday" : (tab == .dug ? "tabDug" : "tabYou"))
+        .accessibilityIdentifier(tab == .today ? "tabToday" : (tab == .dug ? "tabDug" : (tab == .post ? "tabPost" : "tabYou")))
     }
 }

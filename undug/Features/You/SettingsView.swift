@@ -15,23 +15,6 @@ struct SettingsView: View {
                         settingsRow("Username", value: "@\(user.username)")
                     }
                     Button("Edit profile") { showEditProfile = true }
-                    if model.canToggleArtistView {
-                        Picker("View", selection: Binding(
-                            get: { model.artistViewEnabled },
-                            set: { model.setArtistView($0) }
-                        )) {
-                            Text("Listener").tag(false)
-                            Text("Artist").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("viewToggle")
-                    }
-                    if model.currentUser?.role == "listener" {
-                        NavigationLink("Artist invite") { ArtistInviteSettingsView() }
-                    }
-                    if model.artistViewEnabled {
-                        NavigationLink("Artist studio") { ArtistStudioView() }
-                    }
                 }
 
                 Section("Profile") {

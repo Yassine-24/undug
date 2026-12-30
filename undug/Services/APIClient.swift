@@ -148,12 +148,13 @@ final class APIClient {
         }
     }
 
-    func signup(email: String, username: String, password: String) async throws -> AuthResponse {
+    func signup(email: String, username: String, password: String, role: String) async throws -> AuthResponse {
         try await send("/auth/signup", method: "POST", body: [
             "email": email,
             "username": username,
             "password": password,
-            "ageConfirmed": true
+            "ageConfirmed": true,
+            "role": role
         ], authed: false)
     }
 
@@ -277,12 +278,22 @@ final class APIClient {
         return wrap.artistId
     }
 
-    func updateArtistProfile(bio: String? = nil, name: String? = nil, links: String? = nil) async throws {
+    func updateArtistProfile(bio: String? = nil, name: String? = nil, links: String? = nil, genres: [String]? = nil) async throws {
         var body: [String: Any] = [:]
         if let bio { body["bio"] = bio }
         if let name { body["name"] = name }
         if let links { body["links"] = links }
+        if let genres { body["genres"] = genres }
         let _: OKResponse = try await send("/artist/profile", method: "PUT", body: body, authed: true)
+    }
+
+    func submissions() async throws -> [Submission] {
+        let wrap: SubmissionWrap = try await send("/submissions", method: "GET", body: nil, authed: true)
+        return wrap.submissions
+    }
+
+    func withdrawSubmission(_ id: String) async throws {
+        let _: OKResponse = try await send("/submissions/\(id)/withdraw", method: "POST", body: [:], authed: true)
     }
 
     func artistStats(_ artistID: String) async throws -> (Int, [ArtistTrackStats]) {
@@ -346,6 +357,7 @@ final class APIClient {
         var follows: Int
         var tracks: [ArtistTrackStats]
     }
+    private struct SubmissionWrap: Codable { var submissions: [Submission] }
 
     private func uploadPhoto(path: String, data: Data) async throws {
         guard let url = URL(string: path, relativeTo: APIConfig.baseURL) else { throw APIError.offline }

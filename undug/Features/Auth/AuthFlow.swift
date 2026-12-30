@@ -7,6 +7,7 @@ struct AuthFlow: View {
     @State private var username = ""
     @State private var password = ""
     @State private var ageConfirmed = false
+    @State private var role = "listener"
     @State private var showPrivacy = false
     @State private var showTerms = false
     @State private var busy = false
@@ -65,6 +66,12 @@ struct AuthFlow: View {
                 .foregroundStyle(Palette.ivory)
             field("Email", text: $email, id: "signupEmail")
             field("Username", text: $username, id: "signupUsername")
+            Picker("I am a", selection: $role) {
+                Text("Listener").tag("listener")
+                Text("Artist").tag("artist")
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("signupRole")
             SecureField("Password", text: $password)
                 .textContentType(.newPassword)
                 .padding()
@@ -147,7 +154,7 @@ struct AuthFlow: View {
 
     private func submitSignup() async {
         busy = true
-        await model.signUp(email: email, username: username, password: password, ageConfirmed: ageConfirmed)
+        await model.signUp(email: email, username: username, password: password, ageConfirmed: ageConfirmed, role: role)
         busy = false
     }
 

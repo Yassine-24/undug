@@ -54,10 +54,12 @@ app.post("/auth/signup", async (request, reply) => {
     username?: string;
     password?: string;
     ageConfirmed?: boolean;
+    role?: string;
   };
   const email = body.email?.trim().toLowerCase() ?? "";
   const username = body.username?.trim() ?? "";
   const password = body.password ?? "";
+  const role: Role = body.role === "artist" ? "artist" : "listener";
   if (!body.ageConfirmed) return reply.code(400).send({ error: "Confirm you are 18 or older" });
   if (!email.includes("@") || username.length < 2 || password.length < 8) {
     return reply.code(400).send({ error: "Email, username, and a password of at least 8 characters are required" });
@@ -65,14 +67,17 @@ app.post("/auth/signup", async (request, reply) => {
   const id = crypto.randomUUID();
   try {
     await query(
-      "INSERT INTO users (id, email, username, password_hash, role) VALUES ($1, $2, $3, $4, 'listener')",
-      [id, email, username, await hashPassword(password)],
+      "INSERT INTO users (id, email, username, password_hash, role) VALUES ($1, $2, $3, $4, $5)",
+      [id, email, username, await hashPassword(password), role],
     );
-    await query("INSERT INTO profiles (user_id) VALUES ($1)", [id]);
+    await query("INSERT INTO profiles (user_id, onboarding_complete) VALUES ($1, $2)", [id, false]);
+    if (role === "artist") {
+      await createArtistForUser(id, username);
+    }
   } catch {
     return reply.code(409).send({ error: "That email or username is already taken" });
   }
-  const user = { id, email, username, role: "listener" as Role, banned: false };
+  const user = { id, email, username, role, banned: false };
   return { token: signToken(user), user: publicUser(user) };
 });
 
@@ -128,7 +133,7 @@ app.post("/auth/reset", async (request, reply) => {
 app.delete("/auth/account", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  await query("DELETE FROM users WHERE id = $1", [user.id]);
+  await deleteAccountData(user.id);
   return { ok: true };
 });
 
@@ -448,13 +453,7 @@ app.post("/artist/invite", async (request, reply) => {
   }
   await query("UPDATE artist_invites SET redeemed_by = $1 WHERE code = $2", [user.id, code]);
   await query("UPDATE users SET role = 'artist' WHERE id = $1 AND role = 'listener'", [user.id]);
-  const artistId = slug(user.username);
-  await query(
-    `INSERT INTO artists (id, name, city, bio, genres, weekly_listeners, verified, owner_user_id)
-     VALUES ($1, $2, '', '', '{}', 0, true, $3)
-     ON CONFLICT (id) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id`,
-    [artistId, user.username, user.id],
-  );
+  const artistId = await createArtistForUser(user.id, user.username);
   return { artistId, role: "artist" };
 });
 
@@ -781,6 +780,56 @@ app.get("/legal/terms", async (_request, reply) => {
 
 function publicUser(user: AuthUser) {
   return { id: user.id, email: user.email, username: user.username, role: user.role };
+}
+
+async function createArtistForUser(userId: string, username: string) {
+  const artistId = slug(username);
+  await query(
+    `INSERT INTO artists (id, name, city, bio, genres, weekly_listeners, verified, owner_user_id)
+     VALUES ($1, $2, '', '', '{}', 0, true, $3)
+     ON CONFLICT (id) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id`,
+    [artistId, username, userId],
+  );
+  return artistId;
+}
+
+async function deleteAccountData(userId: string) {
+  const artists = await query<{ id: string; artwork_key: string | null }>(
+    "SELECT id, artwork_key FROM artists WHERE owner_user_id = $1",
+    [userId],
+  );
+  const artistIDs = artists.rows.map((row) => row.id);
+  const submissions = await query<{ clip_key: string; cover_key: string | null; profile_photo_key: string | null }>(
+    "SELECT clip_key, cover_key, profile_photo_key FROM submissions WHERE artist_user_id = $1",
+    [userId],
+  );
+  const tracks = artistIDs.length
+    ? await query<{ clip_key: string; cover_key: string | null }>(
+        "SELECT clip_key, cover_key FROM tracks WHERE artist_id = ANY($1::text[])",
+        [artistIDs],
+      )
+    : { rows: [] as { clip_key: string; cover_key: string | null }[] };
+  const profile = await query<{ photo_key: string | null }>("SELECT photo_key FROM profiles WHERE user_id = $1", [userId]);
+  const keys = new Set<string>();
+  for (const row of artists.rows) if (row.artwork_key) keys.add(row.artwork_key);
+  for (const row of submissions.rows) {
+    keys.add(row.clip_key);
+    if (row.cover_key) keys.add(row.cover_key);
+    if (row.profile_photo_key) keys.add(row.profile_photo_key);
+  }
+  for (const row of tracks.rows) {
+    keys.add(row.clip_key);
+    if (row.cover_key) keys.add(row.cover_key);
+  }
+  if (profile.rows[0]?.photo_key) keys.add(profile.rows[0].photo_key);
+  if (keys.size) {
+    await query("DELETE FROM media_objects WHERE key = ANY($1::text[])", [Array.from(keys)]);
+  }
+  if (artistIDs.length) {
+    await query("DELETE FROM tracks WHERE artist_id = ANY($1::text[])", [artistIDs]);
+    await query("DELETE FROM artists WHERE id = ANY($1::text[])", [artistIDs]);
+  }
+  await query("DELETE FROM users WHERE id = $1", [userId]);
 }
 
 async function userFromRequestSafe(request: Parameters<typeof userFromRequest>[0]) {

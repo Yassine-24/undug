@@ -45,6 +45,7 @@ struct ArtistStudioView: View {
         .sheet(isPresented: $showPostFlow) {
             PostSongFlow()
         }
+        .task { await model.refreshArtistWorkspace() }
     }
 
     private var statsCard: some View {
@@ -186,6 +187,7 @@ struct ArtistSettingsView: View {
 struct PostSongFlow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    var embedded = false
 
     @State private var step = 0
     @State private var showFilePicker = false
@@ -193,13 +195,14 @@ struct PostSongFlow: View {
     @State private var croppedClipURL: URL?
     @State private var coverItem: PhotosPickerItem?
     @State private var coverData: Data?
-    @State private var coverPreview: UIImage?
+    @State private var coverName = ""
     @State private var title = ""
     @State private var hasReleaseDate = false
     @State private var releaseDate = Date()
     @State private var rights = false
     @State private var message: String?
     @State private var posting = false
+    @State private var posted = false
 
     var body: some View {
         NavigationStack {
@@ -209,19 +212,32 @@ struct PostSongFlow: View {
                     .foregroundStyle(Palette.ivory)
                 stepBody
                 Spacer()
+                if posting {
+                    ProgressView("Posting clip…")
+                        .tint(Palette.warmHighlight)
+                        .foregroundStyle(Palette.ivory)
+                }
+                if posted {
+                    Text("Posted. A reviewer will check it before listeners hear it.")
+                        .foregroundStyle(Palette.chartreuse)
+                }
                 if let message {
                     Text(message).foregroundStyle(Palette.sand)
                 }
                 HStack {
-                    if step > 0 {
+                    if step > 0 && !posted {
                         Button("Back") { step -= 1 }
                     }
                     Spacer()
-                    Button(step == 4 ? (posting ? "Posting…" : "Post") : "Continue") {
-                        Task { await advance() }
+                    if posted {
+                        Button("Done") { resetFlow() }
+                    } else {
+                        Button(step == 4 ? (posting ? "Posting…" : "Post") : "Continue") {
+                            Task { await advance() }
+                        }
+                        .disabled(!canContinue || posting)
+                        .accessibilityIdentifier("postFlowContinue")
                     }
-                    .disabled(!canContinue || posting)
-                    .accessibilityIdentifier("postFlowContinue")
                 }
             }
             .padding(22)
@@ -229,15 +245,17 @@ struct PostSongFlow: View {
             .navigationTitle("Post a song")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                if !embedded {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { dismiss() }
+                    }
                 }
             }
             .sheet(isPresented: $showFilePicker) {
-                SongFilePicker { url in
+                SongFilePicker(onPick: { url in
                     cropSource = url
                     showFilePicker = false
-                }
+                }, onError: { message = $0 })
             }
             .sheet(isPresented: Binding(
                 get: { cropSource != nil },
@@ -263,7 +281,7 @@ struct PostSongFlow: View {
         case 1: return "Choose the 30 seconds"
         case 2: return "Cover"
         case 3: return "Title"
-        default: return "Review"
+        default: return "Preview"
         }
     }
 
@@ -292,13 +310,6 @@ struct PostSongFlow: View {
             PhotosPicker(selection: $coverItem, matching: .images) {
                 Text(coverData == nil ? "Choose cover" : "Replace cover")
             }
-            if let coverPreview {
-                Image(uiImage: coverPreview)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 120, height: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
         case 3:
             TextField("Title", text: $title)
                 .textFieldStyle(.roundedBorder)
@@ -307,19 +318,49 @@ struct PostSongFlow: View {
                 DatePicker("Date", selection: $releaseDate, displayedComponents: .date)
             }
         default:
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title.isEmpty ? "Untitled" : title).foregroundStyle(Palette.ivory)
-                Text(croppedClipURL == nil ? "No clip" : "30-second clip")
-                    .foregroundStyle(Palette.ivoryMuted)
-                Text(coverData == nil ? "Cover: profile photo" : "Cover: selected image")
-                    .foregroundStyle(Palette.ivoryMuted)
-                if hasReleaseDate {
-                    Text("Release date: \(ReleaseLabel.stamp(releaseDate))")
-                        .foregroundStyle(Palette.ivoryMuted)
+            VStack(alignment: .leading, spacing: 12) {
+                TallSleeveView(
+                    sleeve: previewSleeve,
+                    title: title.isEmpty ? "Untitled" : title,
+                    artistName: artistName,
+                    genre: previewGenre,
+                    releaseLabel: hasReleaseDate ? ReleaseLabel.text(for: ReleaseLabel.stamp(releaseDate)) : nil,
+                    explicit: false,
+                    progress: model.playback.currentTrackID == "post-preview" ? model.playback.progress : 0,
+                    isPlaying: model.playback.currentTrackID == "post-preview" && model.playback.isPlaying,
+                    vinylReveal: 0.2,
+                    stampOpacity: 0,
+                    showsChrome: true,
+                    scrubEnabled: false
+                )
+                .frame(height: 420)
+                Button(model.playback.isPlaying && model.playback.currentTrackID == "post-preview" ? "Pause clip" : "Play clip") {
+                    previewPlayback()
                 }
+                .foregroundStyle(Palette.warmHighlight)
                 Toggle("I own or have permission for this recording and art.", isOn: $rights)
             }
         }
+    }
+
+    private var artistName: String {
+        model.artistsByID[model.profile.artistIdentityID ?? ""]?.name ?? model.currentUser?.username ?? "Artist"
+    }
+
+    private var previewGenre: String {
+        model.artistsByID[model.profile.artistIdentityID ?? ""]?.genres.first ?? Genre.rap.rawValue
+    }
+
+    private var previewSleeve: SleeveArt {
+        let artist = model.artistsByID[model.profile.artistIdentityID ?? ""]
+        return SleeveChoice.art(
+            coverName: coverName.isEmpty ? nil : coverName,
+            coverAvailable: !coverName.isEmpty,
+            profileName: artist?.artwork,
+            profileAvailable: artist.flatMap { MediaLibrary.artwork(named: $0.artwork) } != nil,
+            seed: title,
+            monogram: AppModel.monogram(artistName)
+        )
     }
 
     private var canContinue: Bool {
@@ -345,8 +386,51 @@ struct PostSongFlow: View {
 
     private func importCover(_ item: PhotosPickerItem?) async {
         guard let item, let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
-        coverPreview = image
-        coverData = image.jpegData(compressionQuality: 0.86)
+        let jpeg = image.jpegData(compressionQuality: 0.86)
+        coverData = jpeg
+        let name = "cover-\(UUID().uuidString).jpg"
+        if let jpeg {
+            try? jpeg.write(to: MediaLibrary.documentsDirectory().appendingPathComponent(name), options: .atomic)
+            coverName = name
+        }
+    }
+
+    private func previewPlayback() {
+        guard let croppedClipURL else { return }
+        let track = Track(
+            id: "post-preview",
+            artistId: model.profile.artistIdentityID ?? "preview",
+            title: title.isEmpty ? "Preview" : title,
+            primaryGenre: previewGenre,
+            secondaryGenre: nil,
+            descriptors: [],
+            explicit: false,
+            unreleased: true,
+            plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
+            releaseURL: nil,
+            clip: croppedClipURL.lastPathComponent,
+            durationSeconds: 30,
+            status: .approved,
+            territories: ["US"],
+            excerptStartSeconds: 0
+        )
+        if model.playback.currentTrackID == track.id {
+            model.togglePlayback()
+        } else {
+            model.play(track)
+        }
+    }
+
+    private func resetFlow() {
+        posted = false
+        step = 0
+        croppedClipURL = nil
+        coverData = nil
+        coverName = ""
+        title = ""
+        rights = false
+        message = nil
+        if !embedded { dismiss() }
     }
 
     private func post() async {
@@ -377,7 +461,9 @@ struct PostSongFlow: View {
                 cover: coverData,
                 profilePhoto: nil
             )
-            dismiss()
+            await model.refreshArtistWorkspace()
+            posted = true
+            message = nil
         } catch {
             message = error.localizedDescription
         }
