@@ -6,7 +6,6 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var showPrivacy = false
     @State private var showTerms = false
-    @State private var apiURL = APIConfig.baseURL.absoluteString
     @State private var inviteCode = ""
     @State private var inviteMessage: String?
 
@@ -85,14 +84,7 @@ struct SettingsView: View {
                 }
 
                 #if DEBUG
-                Section("API") {
-                    TextField("API base URL", text: $apiURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("Save API URL") {
-                        APIConfig.setBaseURL(apiURL)
-                    }
-                }
+                APISettingsSection()
                 #endif
 
                 Section {
@@ -112,3 +104,61 @@ struct SettingsView: View {
         .accessibilityIdentifier("settingsScreen")
     }
 }
+
+#if DEBUG
+/// Debug-only editor for the API base URL, shown in Settings and before sign-in.
+struct APISettingsSection: View {
+    @State private var apiURL = APIConfig.baseURL.absoluteString
+    @State private var status: String?
+
+    var body: some View {
+        Section("API") {
+            TextField("API base URL", text: $apiURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .accessibilityIdentifier("apiURLField")
+            Button("Save API URL") { save(apiURL) }
+                .accessibilityIdentifier("saveAPIURL")
+            Button("Use local server") { save(APIConfig.localBaseURL.absoluteString) }
+                .accessibilityIdentifier("useLocalAPI")
+            Button("Use live API") { save(APIConfig.defaultBaseURL.absoluteString) }
+                .accessibilityIdentifier("useLiveAPI")
+            if let status {
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("apiURLStatus")
+            }
+        }
+    }
+
+    private func save(_ value: String) {
+        guard APIConfig.setBaseURL(value) else {
+            status = "Enter a full URL, such as \(APIConfig.localBaseURL.absoluteString)."
+            return
+        }
+        apiURL = APIConfig.baseURL.absoluteString
+        status = "Using \(apiURL)"
+    }
+}
+
+struct APISettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                APISettingsSection()
+            }
+            .navigationTitle("Debug settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+#endif

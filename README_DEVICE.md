@@ -18,7 +18,7 @@ This project is set up for a personal Apple development team. Signing is automat
 4. On the phone, open **Settings → General → VPN & Device Management**, select your developer profile, and tap **Trust**.
 5. If iOS says the developer is not trusted, trust the profile and launch undug again.
 
-The first launch uses the local sample catalog. No backend keys are required. Lock-screen Now Playing and the hardware play/pause controls work while a clip is playing.
+The app uses the live API at `https://undug-api.onrender.com`, so the phone needs an internet connection to sign up or log in. No backend keys are required. On a debug build, you can point the app at a server on your Mac with the **API:** link on the welcome screen; use the Mac's local network address, because `localhost` on the phone means the phone itself. Lock-screen Now Playing and the hardware play/pause controls work while a clip is playing.
 
 ## If the build fails
 
