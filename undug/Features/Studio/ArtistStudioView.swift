@@ -5,413 +5,381 @@ import UniformTypeIdentifiers
 
 struct ArtistStudioView: View {
     @Environment(AppModel.self) private var model
-    @State private var title = ""
-    @State private var bio = ""
-    @State private var primary: Genre = .rap
-    @State private var secondary: Genre?
-    @State private var descriptors: Set<String> = []
-    @State private var explicit = false
-    @State private var unreleased = true
-    @State private var hasReleaseDate = false
-    @State private var releaseDate = Date()
-    @State private var coverItem: PhotosPickerItem?
-    @State private var profileItem: PhotosPickerItem?
-    @State private var contributors = ""
-    @State private var samples = "None"
-    @State private var rights = false
-    @State private var clipName = ""
-    @State private var croppedClipURL: URL?
-    @State private var artworkName = ""
-    @State private var profilePhotoName = ""
-    @State private var excerptStart = 0.0
-    @State private var showFilePicker = false
-    @State private var cropSource: URL?
-    @State private var releaseTrackID = ""
-    @State private var releaseURL = ""
-    @State private var message: String?
+    @State private var showPostFlow = false
 
-    private let descriptorOptions = ["melodic", "atmospheric", "bass-heavy"]
+    private var artistID: String { model.profile.artistIdentityID ?? "vela-room" }
 
     private var mySubmissions: [Submission] {
-        model.submissions.filter { $0.artistID == (model.profile.artistIdentityID ?? "vela-room") }
+        model.submissions.filter { $0.artistID == artistID }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Button {
+                    showPostFlow = true
+                } label: {
+                    Text("Post a song")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Palette.warmHighlight, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(Palette.charcoal)
+                }
+                .accessibilityIdentifier("postSong")
+
+                NavigationLink {
+                    ArtistSettingsView()
+                } label: {
+                    studioRow("Artist settings", subtitle: "Name, photo, bio, links")
+                }
+
+                statsCard
+                submissionsCard
+            }
+            .padding(22)
+        }
+        .background { UndugBackground() }
+        .navigationTitle("Studio")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPostFlow) {
+            PostSongFlow()
+        }
+    }
+
+    private var statsCard: some View {
+        let stats = model.artistStats(for: artistID)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Stats")
+                .font(.headline)
+                .foregroundStyle(Palette.ivory)
+            Text("Follows \(stats.follows)")
+                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityIdentifier("artistFollowStats")
+            if stats.tracks.isEmpty {
+                Text("No approved tracks yet.")
+                    .foregroundStyle(Palette.ivoryMuted)
+            }
+            ForEach(stats.tracks, id: \.trackID) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title).foregroundStyle(Palette.ivory)
+                    Text("Digs \(row.digs) · Skips \(Int((row.skipRate * 100).rounded()))%")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.ivoryMuted)
+                }
+                .accessibilityIdentifier("stats-\(row.trackID)")
+            }
+        }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
+    }
+
+    private var submissionsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Posts")
+                .font(.headline)
+                .foregroundStyle(Palette.ivory)
+            if mySubmissions.isEmpty {
+                Text("Nothing posted yet.")
+                    .foregroundStyle(Palette.ivoryMuted)
+            }
+            ForEach(mySubmissions) { submission in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(submission.title).foregroundStyle(Palette.ivory)
+                        Text(submission.status.rawValue)
+                            .font(.footnote)
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
+                    Spacer()
+                    if submission.status == .pending || submission.status == .approved {
+                        Button("Withdraw") { model.withdrawSubmission(submission) }
+                            .font(.footnote)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
+    }
+
+    private func studioRow(_ title: String, subtitle: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(Palette.ivory)
+                Text(subtitle).font(.footnote).foregroundStyle(Palette.ivoryMuted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(Palette.ivoryMuted)
+        }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
+    }
+}
+
+struct ArtistSettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var bio = ""
+    @State private var links = ""
+    @State private var photoItem: PhotosPickerItem?
+    @State private var message: String?
+
+    private var artist: Artist? {
+        model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]
     }
 
     var body: some View {
         Form {
-            Section("Profile") {
-                TextField("Short bio", text: $bio, axis: .vertical)
-                Button("Save bio") {
-                    Task {
-                        try? await APIClient.shared.updateArtistProfile(bio: bio)
-                        message = "Bio saved."
-                    }
-                }
-                PhotosPicker(selection: $profileItem, matching: .images) {
-                    Label(profilePhotoName.isEmpty ? "Choose profile photo" : "Replace profile photo", systemImage: "person.crop.square")
-                }
-                .accessibilityIdentifier("uploadProfilePhoto")
-                Text("Optional. Used on the sleeve when a track has no cover.")
-                    .font(.footnote)
+            Section("Artist") {
+                TextField("Artist name", text: $name)
+                TextField("Bio", text: $bio, axis: .vertical)
+                TextField("Links", text: $links)
+                    .textInputAutocapitalization(.never)
             }
-
-            Section("Cover for this track") {
-                Text("Upload a cover for the track you are submitting. Each track can have its own image.")
-                    .font(.footnote)
-                PhotosPicker(selection: $coverItem, matching: .images) {
-                    Label(artworkName.isEmpty ? "Upload cover image" : "Replace cover image", systemImage: "photo")
-                }
-                .accessibilityIdentifier("uploadTrackCover")
-                if !artworkName.isEmpty {
-                    SleeveImage(artworkName: artworkName, cornerRadius: 12, monogram: "CV")
-                        .frame(width: 92, height: 92)
-                    Button("Remove cover", role: .destructive) {
-                        artworkName = ""
-                        coverItem = nil
-                    }
-                }
-                Picker("Or use a sample cover", selection: $artworkName) {
-                    Text("None").tag("")
-                    Text("Second Floor Static").tag("mira-vale-second-floor-static-cover.jpg")
-                    Text("Unhurried").tag("copper-hour-unhurried-cover.jpg")
-                    Text("After Hours Key").tag("lumen-grey-after-hours-key-cover.jpg")
-                }
-                Text(artworkName.isEmpty
-                     ? "No cover yet. The sleeve will use your profile photo, or the undug placeholder if you have not added one."
-                     : "This cover is saved with this track only.")
-                    .font(.footnote)
-            }
-
-            Section("Release date") {
-                Toggle("Unreleased / no date", isOn: Binding(
-                    get: { !hasReleaseDate },
-                    set: { noDate in
-                        hasReleaseDate = !noDate
-                        unreleased = noDate || releaseDate > Date()
-                    }
-                ))
-                if hasReleaseDate {
-                    DatePicker("Release date", selection: $releaseDate, displayedComponents: .date)
-                        .onChange(of: releaseDate) { _, next in
-                            unreleased = next > Date()
-                        }
-                }
-                Text("Leave this off if the track has no date. Listeners see nothing on the card until you add one.")
-                    .font(.footnote)
-            }
-
-            Section("Clip") {
-                Text("Pick a full song from Files, then crop a 30-second clip. Only the clip is uploaded.")
-                    .font(.footnote)
-                Button(croppedClipURL == nil ? "Choose song from Files" : "Choose a different song") {
-                    showFilePicker = true
-                }
-                .accessibilityIdentifier("chooseSongFile")
-                if croppedClipURL != nil {
-                    Text("30-second clip ready.")
-                        .font(.footnote)
-                    Button("Preview clip") { previewClip() }
+            Section("Photo") {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Text("Choose photo")
                 }
             }
-
-            Section("Sleeve preview") {
-                sleevePreview
-                if artworkName.isEmpty && profilePhotoName.isEmpty {
-                    Text("Add a cover or profile photo so your sleeve stands out.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(previewCaption)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Metadata") {
-                TextField("Track title", text: $title)
-                Picker("Primary genre", selection: $primary) {
-                    ForEach(Genre.allCases) { genre in
-                        Text(genre.title).tag(genre)
-                    }
-                }
-                Picker("Second genre", selection: $secondary) {
-                    Text("None").tag(Optional<Genre>.none)
-                    ForEach(Genre.allCases) { genre in
-                        Text(genre.title).tag(Optional(genre))
-                    }
-                }
-                ForEach(descriptorOptions, id: \.self) { tag in
-                    Toggle(tag, isOn: Binding(
-                        get: { descriptors.contains(tag) },
-                        set: { on in
-                            if on {
-                                if descriptors.count < 2 { descriptors.insert(tag) }
-                            } else {
-                                descriptors.remove(tag)
-                            }
-                        }
-                    ))
-                }
-                Toggle("Explicit language", isOn: $explicit)
-            }
-
-            Section("Rights attestation") {
-                TextField("Contributors", text: $contributors)
-                TextField("Samples, leased beats, remixes, covers", text: $samples)
-                Toggle("I own or have permission for the recording, composition, lyrics, and art, and I grant undug hosting, conversion, delivery, replay, and display for the pilot territories.", isOn: $rights)
-            }
-
             Section {
-                Button("Submit for review") {
-                    submit()
-                }
-                .disabled(!canSubmit)
-                if let message {
-                    Text(message)
-                }
-            }
-
-            Section("Listener stats") {
-                let stats = model.artistStats(for: model.profile.artistIdentityID ?? "vela-room")
-                Text("Follows: \(stats.follows)")
-                    .accessibilityIdentifier("artistFollowStats")
-                if stats.tracks.isEmpty {
-                    Text("No approved tracks yet.")
-                }
-                ForEach(stats.tracks, id: \.trackID) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.title).font(.headline)
-                        Text("Digs \(row.digs) · Skip rate \(Int((row.skipRate * 100).rounded()))% · Starts \(row.starts)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("stats-\(row.trackID)")
-                }
-            }
-
-            Section("Review status") {
-                if mySubmissions.isEmpty {
-                    Text("No submissions yet.")
-                }
-                ForEach(mySubmissions) { submission in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(submission.title).font(.headline)
-                        Text(submission.status.rawValue)
-                        if let note = submission.reviewerNote, !note.isEmpty {
-                            Text(note).font(.footnote)
-                        }
-                        if submission.status == .pending || submission.status == .approved {
-                            Button("Withdraw", role: .destructive) {
-                                model.withdrawSubmission(submission)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Section("Add release link") {
-                TextField("Approved track id", text: $releaseTrackID)
-                TextField("https://", text: $releaseURL)
-                Button("Submit link for the existing track") {
-                    guard releaseURL.hasPrefix("https://") else {
-                        message = "Release links must be HTTPS."
-                        return
-                    }
-                    model.addReleaseLink(trackID: releaseTrackID, url: releaseURL)
-                    message = "Release link saved. Listeners who kept the clip will see it after review in a hosted build; the local pilot applies it immediately."
-                }
+                Button("Save") { Task { await save() } }
+                if let message { Text(message).foregroundStyle(.secondary) }
             }
         }
-        .navigationTitle("Artist studio")
+        .scrollContentBackground(.hidden)
+        .background { UndugBackground() }
+        .navigationTitle("Artist settings")
         .onAppear {
-            if bio.isEmpty {
-                bio = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.bio ?? ""
-            }
-            if profilePhotoName.isEmpty {
-                profilePhotoName = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.artwork ?? ""
-            }
+            name = artist?.name ?? ""
+            bio = artist?.bio ?? ""
         }
-        .onChange(of: coverItem) { _, item in
-            Task { await importCover(item) }
+        .onChange(of: photoItem) { _, item in
+            Task { await importPhoto(item) }
         }
-        .onChange(of: profileItem) { _, item in
-            Task { await importProfile(item) }
+    }
+
+    private func save() async {
+        do {
+            try await APIClient.shared.updateArtistProfile(bio: bio, name: name, links: links)
+            await model.refreshRemoteCatalog()
+            message = "Saved."
+        } catch {
+            message = error.localizedDescription
         }
-        .sheet(isPresented: $showFilePicker) {
-            SongFilePicker { url in
-                cropSource = url
-                showFilePicker = false
-            }
+    }
+
+    private func importPhoto(_ item: PhotosPickerItem?) async {
+        guard let item, let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data),
+              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
+        do {
+            try await APIClient.shared.uploadArtistPhoto(jpeg)
+            await model.refreshRemoteCatalog()
+            message = "Photo saved."
+        } catch {
+            message = error.localizedDescription
         }
-        .sheet(isPresented: Binding(
-            get: { cropSource != nil },
-            set: { if !$0 { cropSource = nil } }
-        )) {
-            if let cropSource {
-                ClipCropView(sourceURL: cropSource) { url, start in
-                    croppedClipURL = url
-                    clipName = url.lastPathComponent
-                    excerptStart = start
-                    self.cropSource = nil
+    }
+}
+
+struct PostSongFlow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var step = 0
+    @State private var showFilePicker = false
+    @State private var cropSource: URL?
+    @State private var croppedClipURL: URL?
+    @State private var coverItem: PhotosPickerItem?
+    @State private var coverData: Data?
+    @State private var coverPreview: UIImage?
+    @State private var title = ""
+    @State private var hasReleaseDate = false
+    @State private var releaseDate = Date()
+    @State private var rights = false
+    @State private var message: String?
+    @State private var posting = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(stepTitle)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Palette.ivory)
+                stepBody
+                Spacer()
+                if let message {
+                    Text(message).foregroundStyle(Palette.sand)
+                }
+                HStack {
+                    if step > 0 {
+                        Button("Back") { step -= 1 }
+                    }
+                    Spacer()
+                    Button(step == 4 ? (posting ? "Posting…" : "Post") : "Continue") {
+                        Task { await advance() }
+                    }
+                    .disabled(!canContinue || posting)
+                    .accessibilityIdentifier("postFlowContinue")
                 }
             }
+            .padding(22)
+            .background { UndugBackground() }
+            .navigationTitle("Post a song")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showFilePicker) {
+                SongFilePicker { url in
+                    cropSource = url
+                    showFilePicker = false
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { cropSource != nil },
+                set: { if !$0 { cropSource = nil } }
+            )) {
+                if let cropSource {
+                    ClipCropView(sourceURL: cropSource) { url, _ in
+                        croppedClipURL = url
+                        self.cropSource = nil
+                    }
+                }
+            }
+            .onChange(of: coverItem) { _, item in
+                Task { await importCover(item) }
+            }
         }
+        .accessibilityIdentifier("postSongFlow")
+    }
+
+    private var stepTitle: String {
+        switch step {
+        case 0: return "Pick the song"
+        case 1: return "Choose the 30 seconds"
+        case 2: return "Cover"
+        case 3: return "Title"
+        default: return "Review"
+        }
+    }
+
+    @ViewBuilder
+    private var stepBody: some View {
+        switch step {
+        case 0:
+            Text("Choose a song from Files. The full file stays on this device.")
+                .foregroundStyle(Palette.ivoryMuted)
+            Button(croppedClipURL == nil ? "Choose song" : "Choose a different song") {
+                showFilePicker = true
+            }
+            .accessibilityIdentifier("chooseSongFile")
+        case 1:
+            if croppedClipURL != nil {
+                Text("30-second clip ready. Only this clip uploads.")
+                    .foregroundStyle(Palette.ivoryMuted)
+            } else {
+                Text("Crop a 30-second window after you pick a song.")
+                    .foregroundStyle(Palette.ivoryMuted)
+                Button("Crop clip") { showFilePicker = true }
+            }
+        case 2:
+            Text("Optional. If you skip this, the sleeve uses your profile photo.")
+                .foregroundStyle(Palette.ivoryMuted)
+            PhotosPicker(selection: $coverItem, matching: .images) {
+                Text(coverData == nil ? "Choose cover" : "Replace cover")
+            }
+            if let coverPreview {
+                Image(uiImage: coverPreview)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 120, height: 120)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        case 3:
+            TextField("Title", text: $title)
+                .textFieldStyle(.roundedBorder)
+            Toggle("Release date", isOn: $hasReleaseDate)
+            if hasReleaseDate {
+                DatePicker("Date", selection: $releaseDate, displayedComponents: .date)
+            }
+        default:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title.isEmpty ? "Untitled" : title).foregroundStyle(Palette.ivory)
+                Text(croppedClipURL == nil ? "No clip" : "30-second clip")
+                    .foregroundStyle(Palette.ivoryMuted)
+                Text(coverData == nil ? "Cover: profile photo" : "Cover: selected image")
+                    .foregroundStyle(Palette.ivoryMuted)
+                if hasReleaseDate {
+                    Text("Release date: \(ReleaseLabel.stamp(releaseDate))")
+                        .foregroundStyle(Palette.ivoryMuted)
+                }
+                Toggle("I own or have permission for this recording and art.", isOn: $rights)
+            }
+        }
+    }
+
+    private var canContinue: Bool {
+        switch step {
+        case 0, 1: return croppedClipURL != nil
+        case 3: return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case 4: return rights && croppedClipURL != nil && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        default: return true
+        }
+    }
+
+    private func advance() async {
+        if step < 4 {
+            if step == 0, croppedClipURL == nil {
+                showFilePicker = true
+                return
+            }
+            step += 1
+            return
+        }
+        await post()
     }
 
     private func importCover(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
-        guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data),
-              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
-        let name = "cover-\(UUID().uuidString).jpg"
-        let url = MediaLibrary.documentsDirectory().appendingPathComponent(name)
-        do {
-            try jpeg.write(to: url, options: .atomic)
-            artworkName = name
-        } catch {
-            message = "That cover could not be saved."
-        }
+        guard let item, let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+        coverPreview = image
+        coverData = image.jpegData(compressionQuality: 0.86)
     }
 
-    private var previewSleeve: SleeveArt {
-        let name = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.name ?? "Vela Room"
-        let monogram = AppModel.monogram(name)
-        if !artworkName.isEmpty {
-            return SleeveArt(fill: .image(artworkName), seed: artworkName, monogram: monogram, profileStyled: false)
-        }
-        if !profilePhotoName.isEmpty {
-            return SleeveArt(fill: .image(profilePhotoName), seed: profilePhotoName, monogram: monogram, profileStyled: true)
-        }
-        return SleeveArt(fill: .placeholder, seed: "vela-room", monogram: monogram, profileStyled: false)
-    }
-
-    private var previewCaption: String {
-        if !artworkName.isEmpty { return "Sleeve uses the track cover." }
-        if !profilePhotoName.isEmpty { return "No cover yet, so the sleeve uses the profile photo." }
-        return "No cover or profile photo, so the sleeve uses the undug placeholder."
-    }
-
-    private var sleevePreview: some View {
-        TallSleeveView(
-            sleeve: previewSleeve,
-            title: title.isEmpty ? "Untitled track" : title,
-            artistName: model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]?.name ?? "Vela Room",
-            genre: primary == .rap ? "Rap" : primary.title,
-            releaseLabel: hasReleaseDate ? ReleaseLabel.text(for: ReleaseLabel.stamp(releaseDate)) : nil,
-            explicit: explicit,
-            progress: 0.35,
-            isPlaying: false,
-            vinylReveal: 0,
-            stampOpacity: 0,
-            showsChrome: true,
-            scrubEnabled: false,
-            onArtistTap: nil,
-            onScrub: nil
-        )
-        .frame(height: 420)
-        .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("studioSleevePreview")
-    }
-
-    private var canSubmit: Bool {
-        rights && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !contributors.isEmpty && croppedClipURL != nil
-    }
-
-    private func submit() {
+    private func post() async {
         guard let croppedClipURL, let clipData = try? Data(contentsOf: croppedClipURL) else {
-            message = "Crop a 30-second clip before submitting."
+            message = "Crop a 30-second clip first."
             return
         }
-        let coverData = artworkName.isEmpty ? nil : try? Data(contentsOf: MediaLibrary.documentsDirectory().appendingPathComponent(artworkName))
-        let photoData = profilePhotoName.isEmpty ? nil : try? Data(contentsOf: MediaLibrary.documentsDirectory().appendingPathComponent(profilePhotoName))
-        Task {
-            do {
-                try await APIClient.shared.updateArtistProfile(bio: bio)
-                try await APIClient.shared.submitClip(
-                    fields: [
-                        "title": title,
-                        "primaryGenre": primary.rawValue,
-                        "secondaryGenre": secondary?.rawValue ?? "",
-                        "descriptors": descriptors.joined(separator: ","),
-                        "explicit": explicit ? "true" : "false",
-                        "unreleased": (!hasReleaseDate || releaseDate > Date()) ? "true" : "false",
-                        "plannedReleaseDate": hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : "",
-                        "bio": bio,
-                        "rightsAttested": "true",
-                        "contributors": contributors,
-                        "sampleDisclosure": samples,
-                        "excerptStartSeconds": "0"
-                    ],
-                    clip: clipData,
-                    cover: coverData,
-                    profilePhoto: photoData
-                )
-                message = "Submitted. A reviewer must approve it before listeners hear it."
-                title = ""
-                rights = false
-            } catch {
-                let submission = Submission(
-                    id: "sub-\(UUID().uuidString.prefix(8))",
-                    artistID: model.profile.artistIdentityID ?? "vela-room",
-                    title: title,
-                    primaryGenre: primary,
-                    secondaryGenre: secondary,
-                    descriptors: Array(descriptors),
-                    explicit: explicit,
-                    unreleased: !hasReleaseDate || releaseDate > Date(),
-                    plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
-                    bio: bio,
-                    rightsAttested: rights,
-                    contributors: contributors,
-                    sampleDisclosure: samples,
-                    clipFileName: clipName,
-                    artworkFileName: artworkName,
-                    profilePhotoFileName: profilePhotoName,
-                    excerptStartSeconds: 0,
-                    status: .pending,
-                    reviewerNote: nil,
-                    createdAt: Date()
-                )
-                model.submitClip(submission)
-                message = "Submitted locally. A reviewer must approve it before listeners hear it."
-            }
-        }
-    }
-
-    private func previewClip() {
-        guard let croppedClipURL else { return }
-        let track = Track(
-            id: "studio-preview",
-            artistId: model.profile.artistIdentityID ?? "vela-room",
-            title: title.isEmpty ? "Preview" : title,
-            primaryGenre: primary.rawValue,
-            secondaryGenre: secondary?.rawValue,
-            descriptors: Array(descriptors),
-            explicit: explicit,
-            unreleased: unreleased,
-            plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
-            releaseURL: nil,
-            clip: croppedClipURL.lastPathComponent,
-            durationSeconds: 30,
-            status: .approved,
-            territories: ["US"],
-            excerptStartSeconds: 0
-        )
-        model.play(track)
-    }
-
-    private func importProfile(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
-        guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data),
-              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
-        let name = "profile-\(UUID().uuidString).jpg"
-        let url = MediaLibrary.documentsDirectory().appendingPathComponent(name)
+        posting = true
+        defer { posting = false }
+        let artist = model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]
         do {
-            try jpeg.write(to: url, options: .atomic)
-            profilePhotoName = name
+            try await APIClient.shared.submitClip(
+                fields: [
+                    "title": title,
+                    "primaryGenre": artist?.genres.first ?? Genre.rap.rawValue,
+                    "secondaryGenre": "",
+                    "descriptors": "",
+                    "explicit": "false",
+                    "unreleased": (!hasReleaseDate || releaseDate > Date()) ? "true" : "false",
+                    "plannedReleaseDate": hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : "",
+                    "bio": artist?.bio ?? "",
+                    "rightsAttested": "true",
+                    "contributors": artist?.name ?? "Artist",
+                    "sampleDisclosure": "None",
+                    "excerptStartSeconds": "0"
+                ],
+                clip: clipData,
+                cover: coverData,
+                profilePhoto: nil
+            )
+            dismiss()
         } catch {
-            message = "That profile photo could not be saved."
+            message = error.localizedDescription
         }
     }
 }

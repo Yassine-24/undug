@@ -50,6 +50,8 @@ final class AppModel {
     var remoteArtworkURLs: [String: String] = [:]
     var crateDayKey = DayKey.make()
     var pendingCropDemo = false
+    var serverStreak: Int?
+    var crateSyncing = false
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -100,13 +102,19 @@ final class AppModel {
         )
         applyLaunchOverrides()
         restoreLaunchRuntime()
-        refreshDailySetIfNeeded()
+        if usesRemoteCatalog || KeychainStore.loadToken() != nil {
+            usesRemoteCatalog = true
+            signedIn = true
+        } else {
+            refreshDailySetIfNeeded()
+        }
         applyPresentationOverrides()
         restoreFinishedCrateIfNeeded()
         playback.observeInterruptions()
         if let token = KeychainStore.loadToken() {
             APIClient.memoryToken = token
             signedIn = true
+            usesRemoteCatalog = true
             Task { await restoreSession() }
         }
     }
@@ -116,6 +124,7 @@ final class AppModel {
     }
 
     var diggingStreak: Int {
+        if usesRemoteCatalog, let serverStreak { return serverStreak }
         var streak = 0
         var day = Date()
         if !digDays.contains(DayKey.make(day)) {
@@ -259,7 +268,7 @@ final class AppModel {
                     "personalization": personalization,
                     "onboardingComplete": true
                 ])
-                await refreshRemoteCrate(force: true)
+                await reconcileFromServer()
             }
         } else {
             refreshDailySetIfNeeded(force: true)
@@ -321,10 +330,17 @@ final class AppModel {
     func markCrateOpened() {
         store.saveCrateOpenedDay(DayKey.make())
         showCrateOpen = false
+        if usesRemoteCatalog {
+            Task { try? await APIClient.shared.openCrate() }
+        }
     }
 
     func digCurrent() {
         guard let track = currentTrack, let dailySet else { return }
+        if usesRemoteCatalog {
+            Task { await submitRemoteDecision(track: track, dug: true) }
+            return
+        }
         let added = !isSaved(track)
         if added {
             dig(track)
@@ -340,14 +356,15 @@ final class AppModel {
         store.saveLastCrateAction(lastCrateAction)
         Haptics.light()
         pulseRimGlow()
-        if usesRemoteCatalog {
-            Task { try? await APIClient.shared.dig(trackID: track.id, listenSeconds: playback.activeSeconds) }
-        }
         advanceCrate()
     }
 
     func skipCurrent() {
         guard let track = currentTrack, let dailySet else { return }
+        if usesRemoteCatalog {
+            Task { await submitRemoteDecision(track: track, dug: false) }
+            return
+        }
         recordSkipIfNeeded()
         recordDecision(track: track, dug: false, extras: false)
         lastCrateAction = CrateAction(
@@ -360,13 +377,14 @@ final class AppModel {
         store.saveLastCrateAction(lastCrateAction)
         analytics.log(AnalyticsName.skip, properties: ["trackID": track.id, "artistID": track.artistId])
         Haptics.light()
-        if usesRemoteCatalog {
-            Task { try? await APIClient.shared.skip(trackID: track.id, listenSeconds: playback.activeSeconds) }
-        }
         advanceCrate()
     }
 
     func undoLastCrateAction() {
+        if usesRemoteCatalog {
+            Task { await undoRemoteDecision() }
+            return
+        }
         guard let action = lastCrateAction, var dailySet else { return }
         dailySet.currentIndex = action.index
         dailySet.recapSeen = false
@@ -381,15 +399,61 @@ final class AppModel {
         }
         lastCrateAction = nil
         store.saveLastCrateAction(nil)
-        if usesRemoteCatalog {
-            Task {
-                if let crate = try? await APIClient.shared.undo() {
-                    applyRemoteCrate(crate)
-                }
-            }
-        }
         if let track = currentTrack {
             play(track)
+        }
+    }
+
+    private func submitRemoteDecision(track: Track, dug: Bool) async {
+        guard !crateSyncing else { return }
+        crateSyncing = true
+        defer { crateSyncing = false }
+        do {
+            let crate = dug
+                ? try await APIClient.shared.dig(trackID: track.id, listenSeconds: playback.activeSeconds)
+                : try await APIClient.shared.skip(trackID: track.id, listenSeconds: playback.activeSeconds)
+            applyRemoteCrate(crate)
+            if dug { dig(track) }
+            lastCrateAction = CrateAction(
+                trackID: track.id,
+                index: max(0, crate.currentIndex - 1),
+                showingExtras: false,
+                dug: dug,
+                addedDug: dug
+            )
+            store.saveLastCrateAction(lastCrateAction)
+            Haptics.light()
+            if dug { pulseRimGlow() }
+            if let next = currentTrack { play(next) }
+            if let savedRemote = try? await APIClient.shared.dug() {
+                saved = savedRemote
+                store.saveSaved(saved)
+            }
+        } catch {
+            lastError = error.localizedDescription
+            await reconcileFromServer()
+        }
+    }
+
+    private func undoRemoteDecision() async {
+        guard !crateSyncing else { return }
+        crateSyncing = true
+        defer { crateSyncing = false }
+        do {
+            let crate = try await APIClient.shared.undo()
+            applyRemoteCrate(crate)
+            lastCrateAction = nil
+            store.saveLastCrateAction(nil)
+            if let savedRemote = try? await APIClient.shared.dug() {
+                saved = savedRemote
+                store.saveSaved(saved)
+            }
+            showRecap = crate.recapSeen
+            showCrateFinish = false
+            if let track = currentTrack { play(track) }
+        } catch {
+            lastError = error.localizedDescription
+            await reconcileFromServer()
         }
     }
 
@@ -590,6 +654,20 @@ final class AppModel {
             dig(track)
             Haptics.success()
         }
+        if usesRemoteCatalog {
+            Task {
+                do {
+                    if isSaved(track) {
+                        try await APIClient.shared.saveDug(track.id)
+                    } else {
+                        try await APIClient.shared.removeDug(track.id)
+                    }
+                } catch {
+                    lastError = error.localizedDescription
+                    await reconcileFromServer()
+                }
+            }
+        }
     }
 
     func isSaved(_ track: Track) -> Bool {
@@ -745,28 +823,56 @@ final class AppModel {
     func setFavoriteGenres(_ genres: [Genre]) {
         profile.favoriteGenres = Genre.allCases.filter { genres.contains($0) }
         persistProfile()
+        if usesRemoteCatalog {
+            Task { try? await APIClient.shared.updateProfile(["favoriteGenres": profile.favoriteGenres.map(\.rawValue)]) }
+        }
     }
 
     func setNotificationsEnabled(_ enabled: Bool) {
         notificationsEnabled = enabled
         store.saveNotificationsEnabled(enabled)
         scheduleCrateReminder(enabled)
+        if usesRemoteCatalog {
+            Task { try? await APIClient.shared.updateProfile(["notificationsEnabled": enabled]) }
+        }
     }
 
     func setArtistView(_ enabled: Bool) {
         artistViewEnabled = enabled
         store.saveArtistView(enabled)
+        if usesRemoteCatalog {
+            Task { try? await APIClient.shared.updateProfile(["artistView": enabled]) }
+        }
+    }
+
+    func saveEditedProfile(displayName: String, username: String, bio: String, genres: [Genre], photo: Data?) async -> String? {
+        do {
+            try await APIClient.shared.updateProfile([
+                "displayName": displayName,
+                "username": username,
+                "bio": bio,
+                "favoriteGenres": genres.map(\.rawValue),
+                "timezone": TimeZone.current.identifier
+            ])
+            if let photo {
+                try await APIClient.shared.uploadProfilePhoto(photo)
+            }
+            await reconcileFromServer()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     func handleForeground() {
+        if usesRemoteCatalog {
+            Task { await reconcileFromServer() }
+            return
+        }
         let today = DayKey.make()
         if crateDayKey != today || dailySet?.dateKey != today {
             crateDayKey = today
-            if usesRemoteCatalog {
-                Task { await refreshRemoteCrate(force: true) }
-            } else {
-                refreshDailySetIfNeeded(force: true)
-            }
+            refreshDailySetIfNeeded(force: true)
         }
     }
 
@@ -954,6 +1060,16 @@ final class AppModel {
             persistDecisions()
         }
         Haptics.success()
+        if usesRemoteCatalog {
+            Task {
+                do {
+                    try await APIClient.shared.saveDug(track.id)
+                } catch {
+                    lastError = error.localizedDescription
+                    await reconcileFromServer()
+                }
+            }
+        }
     }
 
     func recapDecisions(dug: Bool) -> [CrateDecision] {
@@ -1129,7 +1245,10 @@ final class AppModel {
                 artistIdentityID: nil,
                 email: "demo@undug.app",
                 username: "demo",
-                role: "listener"
+                role: "listener",
+                displayName: "Demo",
+                bio: "",
+                photoFileName: ""
             )
             persistProfile()
             seedDemoHistoryIfNeeded()
@@ -1376,6 +1495,7 @@ final class AppModel {
     }
 
     private func skipUnplayableCurrentTrack() {
+        guard !usesRemoteCatalog else { return }
         guard var dailySet else { return }
         while dailySet.currentIndex < dailySet.trackIDs.count,
               playableTrack(id: dailySet.trackIDs[dailySet.currentIndex]) == nil {
@@ -1396,7 +1516,7 @@ final class AppModel {
             APIClient.memoryToken = response.token
             KeychainStore.saveToken(response.token)
             applyAuth(response.user)
-            await refreshRemoteCatalog()
+            await reconcileFromServer()
         } catch {
             lastError = error.localizedDescription
         }
@@ -1433,6 +1553,7 @@ final class AppModel {
         usesRemoteCatalog = false
         profile = .empty
         persistProfile()
+        serverStreak = nil
         playback.stop(resetProgress: true)
     }
 
@@ -1447,19 +1568,47 @@ final class AppModel {
     }
 
     private func restoreSession() async {
+        await reconcileFromServer()
+    }
+
+    func reconcileFromServer() async {
+        guard usesRemoteCatalog || KeychainStore.loadToken() != nil else { return }
         do {
-            let me = try await APIClient.shared.me()
-            applyAuth(me.user)
-            profile.favoriteGenres = me.profile.favoriteGenres.compactMap(Genre.parse)
-            profile.favoriteArtistIDs = me.profile.favoriteArtistIds
-            profile.behavioralPersonalizationEnabled = me.profile.personalization
-            profile.onboardingComplete = me.profile.onboardingComplete
-            profile.artistIdentityID = me.artistId
-            profile.artistInviteUnlocked = me.user.role == "artist" || me.user.role == "admin"
+            try? await APIClient.shared.updateProfile(["timezone": TimeZone.current.identifier])
+            let state = try await APIClient.shared.state()
+            applyAuth(state.user)
+            profile.favoriteGenres = state.profile.favoriteGenres.compactMap(Genre.parse)
+            profile.favoriteArtistIDs = state.profile.favoriteArtistIds
+            profile.behavioralPersonalizationEnabled = state.profile.personalization
+            profile.onboardingComplete = state.profile.onboardingComplete
+            profile.artistIdentityID = state.artistId
+            profile.artistInviteUnlocked = state.user.role == "artist" || state.user.role == "admin"
+            profile.displayName = state.profile.displayName ?? ""
+            profile.bio = state.profile.bio ?? ""
+            notificationsEnabled = state.profile.notificationsEnabled
+            store.saveNotificationsEnabled(notificationsEnabled)
+            if let artistView = state.profile.artistView {
+                artistViewEnabled = artistView
+                store.saveArtistView(artistView)
+            }
             persistProfile()
+            saved = state.saved
+            store.saveSaved(saved)
+            follows = Set(state.follows)
+            store.saveFollows(follows)
+            blocked = Set(state.blocks)
+            store.saveBlocked(blocked)
+            crateHistory = state.history
+            store.saveCrateHistory(crateHistory)
+            serverStreak = state.streak
             await refreshRemoteCatalog()
-            if me.profile.onboardingComplete {
-                await refreshRemoteCrate(force: false)
+            if let crate = state.crate {
+                applyRemoteCrate(crate)
+                showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty
+                showRecap = crate.recapSeen
+                showCrateFinish = false
+            } else if state.profile.onboardingComplete {
+                await refreshRemoteCrate(force: true)
             }
         } catch {
             lastError = error.localizedDescription
@@ -1522,10 +1671,14 @@ final class AppModel {
                 }
                 _ = await RemoteMediaCache.ensureClip(named: track.clip, remote: track.clipURL)
             }
-            if let savedRemote = try? await APIClient.shared.dug() { saved = savedRemote; store.saveSaved(saved) }
-            if let followRemote = try? await APIClient.shared.follows() { follows = Set(followRemote); store.saveFollows(follows) }
-            if let blockRemote = try? await APIClient.shared.blocks() { blocked = Set(blockRemote); store.saveBlocked(blocked) }
-            if let history = try? await APIClient.shared.crateHistory() { crateHistory = history; store.saveCrateHistory(history) }
+            if usesRemoteCatalog {
+                // Account-scoped library state is applied from /state during reconcile.
+            } else {
+                if let savedRemote = try? await APIClient.shared.dug() { saved = savedRemote; store.saveSaved(saved) }
+                if let followRemote = try? await APIClient.shared.follows() { follows = Set(followRemote); store.saveFollows(follows) }
+                if let blockRemote = try? await APIClient.shared.blocks() { blocked = Set(blockRemote); store.saveBlocked(blocked) }
+                if let history = try? await APIClient.shared.crateHistory() { crateHistory = history; store.saveCrateHistory(history) }
+            }
         } catch {
             lastError = error.localizedDescription
         }
@@ -1534,7 +1687,6 @@ final class AppModel {
     func refreshRemoteCrate(force: Bool) async {
         do {
             let crate = try await APIClient.shared.crateToday()
-            if !force, dailySet?.dateKey == crate.dateKey { applyRemoteCrate(crate); return }
             applyRemoteCrate(crate)
             showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty
             showRecap = crate.recapSeen
@@ -1548,7 +1700,7 @@ final class AppModel {
             dateKey: crate.dateKey,
             trackIDs: crate.trackIDs,
             extraTrackIDs: [],
-            currentIndex: crate.currentIndex,
+            currentIndex: min(crate.currentIndex, crate.trackIDs.count),
             showingExtras: false,
             recapSeen: crate.recapSeen
         )
@@ -1556,6 +1708,13 @@ final class AppModel {
         store.saveDailySet(set)
         rememberCrate(set)
         crateDayKey = crate.dateKey
+        crateDecisions = (crate.decisions ?? []).map {
+            CrateDecision(trackID: $0.trackID, dug: $0.action == "dig", listenSeconds: $0.listenSeconds, extras: false)
+        }
+        persistDecisions()
+        if crate.opened {
+            store.saveCrateOpenedDay(crate.dateKey)
+        }
     }
 
     private func scheduleCrateReminder(_ enabled: Bool) {

@@ -222,6 +222,9 @@ struct ListenerProfile: Codable, Equatable {
     var email: String?
     var username: String?
     var role: String?
+    var displayName: String = ""
+    var bio: String = ""
+    var photoFileName: String = ""
 
     static let empty = ListenerProfile(
         ageBand: nil,
@@ -234,11 +237,70 @@ struct ListenerProfile: Codable, Equatable {
         artistIdentityID: nil,
         email: nil,
         username: nil,
-        role: nil
+        role: nil,
+        displayName: "",
+        bio: "",
+        photoFileName: ""
     )
 
     var canUseBehavioralSignals: Bool {
         behavioralPersonalizationEnabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case ageBand, favoriteGenres, favoriteArtistIDs, behavioralPersonalizationEnabled
+        case onboardingComplete, artistInviteUnlocked, reviewerUnlocked, artistIdentityID
+        case email, username, role, displayName, bio, photoFileName
+    }
+
+    init(
+        ageBand: AgeBand?,
+        favoriteGenres: [Genre],
+        favoriteArtistIDs: [String],
+        behavioralPersonalizationEnabled: Bool,
+        onboardingComplete: Bool,
+        artistInviteUnlocked: Bool,
+        reviewerUnlocked: Bool,
+        artistIdentityID: String?,
+        email: String?,
+        username: String?,
+        role: String?,
+        displayName: String = "",
+        bio: String = "",
+        photoFileName: String = ""
+    ) {
+        self.ageBand = ageBand
+        self.favoriteGenres = favoriteGenres
+        self.favoriteArtistIDs = favoriteArtistIDs
+        self.behavioralPersonalizationEnabled = behavioralPersonalizationEnabled
+        self.onboardingComplete = onboardingComplete
+        self.artistInviteUnlocked = artistInviteUnlocked
+        self.reviewerUnlocked = reviewerUnlocked
+        self.artistIdentityID = artistIdentityID
+        self.email = email
+        self.username = username
+        self.role = role
+        self.displayName = displayName
+        self.bio = bio
+        self.photoFileName = photoFileName
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ageBand = try container.decodeIfPresent(AgeBand.self, forKey: .ageBand)
+        favoriteGenres = try container.decodeIfPresent([Genre].self, forKey: .favoriteGenres) ?? []
+        favoriteArtistIDs = try container.decodeIfPresent([String].self, forKey: .favoriteArtistIDs) ?? []
+        behavioralPersonalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .behavioralPersonalizationEnabled) ?? true
+        onboardingComplete = try container.decodeIfPresent(Bool.self, forKey: .onboardingComplete) ?? false
+        artistInviteUnlocked = try container.decodeIfPresent(Bool.self, forKey: .artistInviteUnlocked) ?? false
+        reviewerUnlocked = try container.decodeIfPresent(Bool.self, forKey: .reviewerUnlocked) ?? false
+        artistIdentityID = try container.decodeIfPresent(String.self, forKey: .artistIdentityID)
+        email = try container.decodeIfPresent(String.self, forKey: .email)
+        username = try container.decodeIfPresent(String.self, forKey: .username)
+        role = try container.decodeIfPresent(String.self, forKey: .role)
+        displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? ""
+        bio = try container.decodeIfPresent(String.self, forKey: .bio) ?? ""
+        photoFileName = try container.decodeIfPresent(String.self, forKey: .photoFileName) ?? ""
     }
 }
 

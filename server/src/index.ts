@@ -10,14 +10,25 @@ import {
   requireRole,
   requireUser,
   signToken,
+  userFromRequest,
   verifyPassword,
   type AuthUser,
   type Role,
 } from "./auth.js";
-import { buildCrate, dailyCount, type RankArtist, type RankTrack } from "./ranking.js";
 import { createMediaStore, signMediaURL, verifyMediaSignature } from "./storage.js";
+import { timeZoneFromRequest } from "./day.js";
+import {
+  CrateError,
+  crateHistory,
+  diggingStreak,
+  ensureCrate,
+  openCrate,
+  recordAction,
+  rememberTimeZone,
+  undoAction,
+} from "./crate.js";
 
-const app = Fastify({ logger: true, bodyLimit: 25 * 1024 * 1024 });
+const app = Fastify({ logger: process.env.UNDUG_NO_LISTEN !== "1", bodyLimit: 25 * 1024 * 1024 });
 const media = createMediaStore();
 const port = Number(process.env.PORT ?? 8787);
 
@@ -121,16 +132,25 @@ app.delete("/auth/account", async (request, reply) => {
   return { ok: true };
 });
 
+app.get("/auth/username-available", async (request, reply) => {
+  const username = String((request.query as { username?: string }).username ?? "").trim();
+  if (username.length < 2) return reply.code(400).send({ error: "Username must be at least 2 characters", available: false });
+  const user = await userFromRequestSafe(request);
+  const existing = await query<{ id: string }>("SELECT id FROM users WHERE lower(username) = lower($1)", [username]);
+  const taken = Boolean(existing.rows[0] && existing.rows[0].id !== user?.id);
+  return { available: !taken };
+});
+
 app.get("/me", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const profile = await loadProfile(user.id);
-  const artist = await query("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
-  return {
-    user: publicUser(user),
-    profile,
-    artistId: artist.rows[0]?.id ?? null,
-  };
+  return accountSnapshot(user, request);
+});
+
+app.get("/state", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  return accountSnapshot(user, request);
 });
 
 app.put("/profile", async (request, reply) => {
@@ -142,14 +162,30 @@ app.put("/profile", async (request, reply) => {
     personalization?: boolean;
     onboardingComplete?: boolean;
     notificationsEnabled?: boolean;
+    displayName?: string;
+    username?: string;
+    bio?: string;
+    timezone?: string;
+    artistView?: boolean;
   };
+  if (body.username !== undefined) {
+    const username = body.username.trim();
+    if (username.length < 2) return reply.code(400).send({ error: "Username must be at least 2 characters" });
+    const taken = await query<{ id: string }>("SELECT id FROM users WHERE lower(username) = lower($1) AND id <> $2", [username, user.id]);
+    if (taken.rows[0]) return reply.code(409).send({ error: "That username is taken" });
+    await query("UPDATE users SET username = $2 WHERE id = $1", [user.id, username]);
+  }
   await query(
     `UPDATE profiles SET
       favorite_genres = COALESCE($2, favorite_genres),
       favorite_artist_ids = COALESCE($3, favorite_artist_ids),
       personalization = COALESCE($4, personalization),
       onboarding_complete = COALESCE($5, onboarding_complete),
-      notifications_enabled = COALESCE($6, notifications_enabled)
+      notifications_enabled = COALESCE($6, notifications_enabled),
+      display_name = COALESCE($7, display_name),
+      bio = COALESCE($8, bio),
+      timezone = COALESCE($9, timezone),
+      artist_view = COALESCE($10, artist_view)
      WHERE user_id = $1`,
     [
       user.id,
@@ -158,8 +194,24 @@ app.put("/profile", async (request, reply) => {
       body.personalization ?? null,
       body.onboardingComplete ?? null,
       body.notificationsEnabled ?? null,
+      body.displayName ?? null,
+      body.bio ?? null,
+      body.timezone ?? null,
+      body.artistView ?? null,
     ],
   );
+  return { profile: await loadProfile(user.id), user: publicUser({ ...user, username: body.username?.trim() || user.username }) };
+});
+
+app.post("/profile/photo", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const file = await request.file();
+  if (!file) return reply.code(400).send({ error: "Photo required" });
+  const bytes = await file.toBuffer();
+  const key = `profiles/${user.id}/${crypto.randomUUID()}.jpg`;
+  await media.put(key, bytes, file.mimetype || "image/jpeg");
+  await query("UPDATE profiles SET photo_key = $2 WHERE user_id = $1", [user.id, key]);
   return { profile: await loadProfile(user.id) };
 });
 
@@ -172,15 +224,15 @@ app.get("/catalog", async (request, reply) => {
 app.get("/crate/today", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const crate = await ensureCrate(user.id);
-  return crate;
+  const timeZone = await zoneFor(user.id, request);
+  return ensureCrate(user.id, timeZone);
 });
 
 app.post("/crate/open", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const day = today();
-  await query("UPDATE daily_crates SET opened = true WHERE user_id = $1 AND day = $2", [user.id, day]);
+  const timeZone = await zoneFor(user.id, request);
+  await openCrate(user.id, timeZone);
   return { ok: true };
 });
 
@@ -189,7 +241,11 @@ app.post("/crate/dig", async (request, reply) => {
   if (!user) return;
   const body = request.body as { trackId?: string; listenSeconds?: number };
   if (!body.trackId) return reply.code(400).send({ error: "trackId required" });
-  return recordAction(user.id, body.trackId, "dig", body.listenSeconds ?? 0);
+  try {
+    return await recordAction(user.id, await zoneFor(user.id, request), body.trackId, "dig", body.listenSeconds ?? 0);
+  } catch (error) {
+    return sendCrateError(reply, error);
+  }
 });
 
 app.post("/crate/skip", async (request, reply) => {
@@ -197,46 +253,46 @@ app.post("/crate/skip", async (request, reply) => {
   if (!user) return;
   const body = request.body as { trackId?: string; listenSeconds?: number };
   if (!body.trackId) return reply.code(400).send({ error: "trackId required" });
-  return recordAction(user.id, body.trackId, "skip", body.listenSeconds ?? 0);
+  try {
+    return await recordAction(user.id, await zoneFor(user.id, request), body.trackId, "skip", body.listenSeconds ?? 0);
+  } catch (error) {
+    return sendCrateError(reply, error);
+  }
 });
 
 app.post("/crate/undo", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const day = today();
-  const last = await query<{ id: string; track_id: string; action: string }>(
-    `SELECT id, track_id, action FROM crate_events
-     WHERE user_id = $1 AND day = $2 AND undone = false
-     ORDER BY created_at DESC LIMIT 1`,
-    [user.id, day],
-  );
-  const event = last.rows[0];
-  if (!event) return reply.code(400).send({ error: "Nothing to undo" });
-  await query("UPDATE crate_events SET undone = true WHERE id = $1", [event.id]);
-  const crate = await query<{ current_index: number }>(
-    "SELECT current_index FROM daily_crates WHERE user_id = $1 AND day = $2",
-    [user.id, day],
-  );
-  const index = Math.max(0, (crate.rows[0]?.current_index ?? 1) - 1);
-  await query(
-    "UPDATE daily_crates SET current_index = $3, recap_seen = false WHERE user_id = $1 AND day = $2",
-    [user.id, day, index],
-  );
-  if (event.action === "dig") {
-    await query("DELETE FROM saved_records WHERE user_id = $1 AND track_id = $2", [user.id, event.track_id]);
+  try {
+    return await undoAction(user.id, await zoneFor(user.id, request));
+  } catch (error) {
+    return sendCrateError(reply, error);
   }
-  await query("DELETE FROM heard_tracks WHERE user_id = $1 AND track_id = $2", [user.id, event.track_id]);
-  return ensureCrate(user.id);
 });
 
 app.get("/crate/history", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const rows = await query<{ day: string; track_ids: string[] }>(
-    "SELECT day::text, track_ids FROM crate_history WHERE user_id = $1 ORDER BY day DESC",
-    [user.id],
+  return { history: await crateHistory(user.id) };
+});
+
+app.post("/dug/:trackId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const trackId = (request.params as { trackId: string }).trackId;
+  await query(
+    "INSERT INTO saved_records (user_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [user.id, trackId],
   );
-  return { history: rows.rows.map((row) => ({ dateKey: row.day, trackIDs: row.track_ids })) };
+  return { ok: true };
+});
+
+app.delete("/dug/:trackId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const trackId = (request.params as { trackId: string }).trackId;
+  await query("DELETE FROM saved_records WHERE user_id = $1 AND track_id = $2", [user.id, trackId]);
+  return { ok: true };
 });
 
 app.get("/dug", async (request, reply) => {
@@ -405,7 +461,7 @@ app.post("/artist/invite", async (request, reply) => {
 app.put("/artist/profile", async (request, reply) => {
   const user = await requireRole(request, reply, ["artist", "admin"]);
   if (!user) return;
-  const body = request.body as { bio?: string; name?: string; city?: string; genres?: string[] };
+  const body = request.body as { bio?: string; name?: string; city?: string; genres?: string[]; links?: string };
   const artist = await query<{ id: string }>("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
   if (!artist.rows[0]) return reply.code(404).send({ error: "Artist profile missing" });
   await query(
@@ -413,11 +469,26 @@ app.put("/artist/profile", async (request, reply) => {
       bio = COALESCE($2, bio),
       name = COALESCE($3, name),
       city = COALESCE($4, city),
-      genres = COALESCE($5, genres)
+      genres = COALESCE($5, genres),
+      links = COALESCE($6, links)
      WHERE id = $1`,
-    [artist.rows[0].id, body.bio ?? null, body.name ?? null, body.city ?? null, body.genres ?? null],
+    [artist.rows[0].id, body.bio ?? null, body.name ?? null, body.city ?? null, body.genres ?? null, body.links ?? null],
   );
   return { ok: true };
+});
+
+app.post("/artist/photo", async (request, reply) => {
+  const user = await requireRole(request, reply, ["artist", "admin"]);
+  if (!user) return;
+  const artist = await query<{ id: string }>("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
+  if (!artist.rows[0]) return reply.code(404).send({ error: "Artist profile missing" });
+  const file = await request.file();
+  if (!file) return reply.code(400).send({ error: "Photo required" });
+  const bytes = await file.toBuffer();
+  const key = `artists/${artist.rows[0].id}/${crypto.randomUUID()}.jpg`;
+  await media.put(key, bytes, file.mimetype || "image/jpeg");
+  await query("UPDATE artists SET artwork_key = $2 WHERE id = $1", [artist.rows[0].id, key]);
+  return { ok: true, artworkURL: signMediaURL(key) };
 });
 
 app.post("/submissions", async (request, reply) => {
@@ -712,6 +783,21 @@ function publicUser(user: AuthUser) {
   return { id: user.id, email: user.email, username: user.username, role: user.role };
 }
 
+async function userFromRequestSafe(request: Parameters<typeof userFromRequest>[0]) {
+  return userFromRequest(request);
+}
+
+async function zoneFor(userId: string, request: { headers: Record<string, unknown>; query?: unknown }) {
+  const zone = timeZoneFromRequest(request.headers, request.query as Record<string, unknown> | undefined);
+  await rememberTimeZone(userId, zone);
+  return zone;
+}
+
+function sendCrateError(reply: { code: (status: number) => { send: (body: unknown) => unknown } }, error: unknown) {
+  if (error instanceof CrateError) return reply.code(error.status).send({ error: error.message });
+  throw error;
+}
+
 async function loadProfile(userId: string) {
   const result = await query<{
     favorite_genres: string[];
@@ -719,6 +805,11 @@ async function loadProfile(userId: string) {
     personalization: boolean;
     onboarding_complete: boolean;
     notifications_enabled: boolean;
+    display_name: string;
+    bio: string;
+    photo_key: string | null;
+    timezone: string;
+    artist_view: boolean;
   }>("SELECT * FROM profiles WHERE user_id = $1", [userId]);
   const row = result.rows[0];
   return {
@@ -727,6 +818,40 @@ async function loadProfile(userId: string) {
     personalization: row?.personalization ?? true,
     onboardingComplete: row?.onboarding_complete ?? false,
     notificationsEnabled: row?.notifications_enabled ?? false,
+    displayName: row?.display_name ?? "",
+    bio: row?.bio ?? "",
+    photoKey: row?.photo_key ?? null,
+    photoURL: row?.photo_key ? signMediaURL(row.photo_key) : null,
+    timezone: row?.timezone ?? "UTC",
+    artistView: row?.artist_view ?? false,
+  };
+}
+
+async function accountSnapshot(user: AuthUser, request: { headers: Record<string, unknown>; query?: unknown }) {
+  const timeZone = await zoneFor(user.id, request);
+  const profile = await loadProfile(user.id);
+  const artist = await query("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
+  const crate = profile.onboardingComplete ? await ensureCrate(user.id, timeZone) : null;
+  const saved = await query<{ track_id: string; saved_at: Date; last_revisited_at: Date | null }>(
+    "SELECT track_id, saved_at, last_revisited_at FROM saved_records WHERE user_id = $1 ORDER BY saved_at DESC",
+    [user.id],
+  );
+  const follows = await query<{ artist_id: string }>("SELECT artist_id FROM follows WHERE user_id = $1", [user.id]);
+  const blocks = await query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [user.id]);
+  return {
+    user: publicUser(user),
+    profile,
+    artistId: artist.rows[0]?.id ?? null,
+    crate,
+    saved: saved.rows.map((row) => ({
+      trackID: row.track_id,
+      savedAt: row.saved_at,
+      lastRevisitedAt: row.last_revisited_at,
+    })),
+    follows: follows.rows.map((row) => row.artist_id),
+    blocks: blocks.rows.map((row) => row.artist_id),
+    history: await crateHistory(user.id),
+    streak: await diggingStreak(user.id, timeZone),
   };
 }
 
@@ -748,6 +873,7 @@ async function loadCatalog(userId: string) {
         verified: row.verified,
         artwork: row.artwork_key ?? "",
         artworkURL: row.artwork_key ? signMediaURL(row.artwork_key) : null,
+        links: row.links ?? "",
         demo: row.demo,
       })),
     tracks: tracks.rows
@@ -776,112 +902,6 @@ async function loadCatalog(userId: string) {
   };
 }
 
-async function ensureCrate(userId: string) {
-  const day = today();
-  const existing = await query<{ track_ids: string[]; current_index: number; recap_seen: boolean; opened: boolean }>(
-    "SELECT track_ids, current_index, recap_seen, opened FROM daily_crates WHERE user_id = $1 AND day = $2",
-    [userId, day],
-  );
-  if (existing.rows[0]) {
-    return {
-      dateKey: day,
-      trackIDs: existing.rows[0].track_ids,
-      currentIndex: existing.rows[0].current_index,
-      recapSeen: existing.rows[0].recap_seen,
-      opened: existing.rows[0].opened,
-    };
-  }
-  const profile = await loadProfile(userId);
-  const artists = await query<{ id: string; weekly_listeners: number }>("SELECT id, weekly_listeners FROM artists");
-  const tracks = await query<{
-    id: string;
-    artist_id: string;
-    primary_genre: string;
-    secondary_genre: string | null;
-    descriptors: string[];
-    status: string;
-  }>("SELECT id, artist_id, primary_genre, secondary_genre, descriptors, status FROM tracks");
-  const saved = await query<{ track_id: string }>("SELECT track_id FROM saved_records WHERE user_id = $1", [userId]);
-  const follows = await query<{ artist_id: string }>("SELECT artist_id FROM follows WHERE user_id = $1", [userId]);
-  const blocks = await query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [userId]);
-  const skips = await query<{ genre: string; count: number }>("SELECT genre, count FROM skip_counts WHERE user_id = $1", [userId]);
-  const heard = await query<{ track_id: string; heard_at: Date }>("SELECT track_id, heard_at FROM heard_tracks WHERE user_id = $1", [userId]);
-  const rankArtists: RankArtist[] = artists.rows.map((row) => ({ id: row.id, weeklyListeners: row.weekly_listeners }));
-  const rankTracks: RankTrack[] = tracks.rows.map((row) => ({
-    id: row.id,
-    artistId: row.artist_id,
-    primaryGenre: row.primary_genre,
-    secondaryGenre: row.secondary_genre,
-    descriptors: row.descriptors,
-    status: row.status,
-  }));
-  const available = rankTracks.filter((track) => track.status === "approved");
-  const count = dailyCount(new Set(available.map((track) => track.artistId)).size);
-  const picks = buildCrate({
-    artists: rankArtists,
-    tracks: rankTracks,
-    favoriteGenres: profile.favoriteGenres,
-    favoriteArtistIDs: profile.favoriteArtistIds,
-    savedTrackIDs: saved.rows.map((row) => row.track_id),
-    follows: new Set(follows.rows.map((row) => row.artist_id)),
-    blocked: new Set(blocks.rows.map((row) => row.artist_id)),
-    skipCounts: Object.fromEntries(skips.rows.map((row) => [row.genre, row.count])),
-    heard: Object.fromEntries(heard.rows.map((row) => [row.track_id, row.heard_at])),
-    personalization: profile.personalization,
-    excludedTrackIDs: new Set(),
-    excludedArtistIDs: new Set(),
-    count,
-    now: new Date(),
-    dayKey: day,
-  });
-  const ids = picks.map((track) => track.id);
-  await query(
-    "INSERT INTO daily_crates (user_id, day, track_ids) VALUES ($1, $2, $3)",
-    [userId, day, ids],
-  );
-  await query(
-    "INSERT INTO crate_history (user_id, day, track_ids) VALUES ($1, $2, $3) ON CONFLICT (user_id, day) DO UPDATE SET track_ids = EXCLUDED.track_ids",
-    [userId, day, ids],
-  );
-  return { dateKey: day, trackIDs: ids, currentIndex: 0, recapSeen: false, opened: false };
-}
-
-async function recordAction(userId: string, trackId: string, action: "dig" | "skip", listenSeconds: number) {
-  const day = today();
-  const crate = await ensureCrate(userId);
-  await query(
-    "INSERT INTO crate_events (id, user_id, track_id, day, action, listen_seconds) VALUES ($1, $2, $3, $4, $5, $6)",
-    [crypto.randomUUID(), userId, trackId, day, action, listenSeconds],
-  );
-  await query(
-    "INSERT INTO heard_tracks (user_id, track_id, heard_at) VALUES ($1, $2, now()) ON CONFLICT (user_id, track_id) DO UPDATE SET heard_at = now()",
-    [userId, trackId],
-  );
-  await query("INSERT INTO dig_days (user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, day]);
-  if (action === "dig") {
-    await query(
-      "INSERT INTO saved_records (user_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-      [userId, trackId],
-    );
-  } else {
-    const track = await query<{ primary_genre: string }>("SELECT primary_genre FROM tracks WHERE id = $1", [trackId]);
-    if (track.rows[0]) {
-      await query(
-        `INSERT INTO skip_counts (user_id, genre, count) VALUES ($1, $2, 1)
-         ON CONFLICT (user_id, genre) DO UPDATE SET count = skip_counts.count + 1`,
-        [userId, track.rows[0].primary_genre],
-      );
-    }
-  }
-  const next = crate.currentIndex + 1;
-  const recap = next >= crate.trackIDs.length;
-  await query(
-    "UPDATE daily_crates SET current_index = $3, recap_seen = $4 WHERE user_id = $1 AND day = $2",
-    [userId, day, next, recap],
-  );
-  return ensureCrate(userId);
-}
-
 function mapSubmission(row: Record<string, unknown>) {
   return {
     id: row.id,
@@ -905,10 +925,6 @@ function mapSubmission(row: Record<string, unknown>) {
     reviewerNote: row.reviewer_note,
     createdAt: row.created_at,
   };
-}
-
-function today() {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function slug(value: string) {
@@ -941,4 +957,8 @@ You can report or block an artist. Do not upload unlawful, infringing, or intima
 Contact: legal@undug.app
 `;
 
-await app.listen({ port, host: "0.0.0.0" });
+export { app };
+
+if (process.env.UNDUG_NO_LISTEN !== "1") {
+  await app.listen({ port, host: "0.0.0.0" });
+}

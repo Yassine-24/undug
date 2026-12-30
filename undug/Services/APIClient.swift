@@ -28,6 +28,11 @@ struct APIProfile: Codable, Equatable {
     var personalization: Bool
     var onboardingComplete: Bool
     var notificationsEnabled: Bool
+    var displayName: String?
+    var bio: String?
+    var photoURL: String?
+    var timezone: String?
+    var artistView: Bool?
 }
 
 struct AuthResponse: Codable {
@@ -41,12 +46,36 @@ struct MeResponse: Codable {
     var artistId: String?
 }
 
+struct AccountState: Codable {
+    var user: APIUser
+    var profile: APIProfile
+    var artistId: String?
+    var crate: CrateResponse?
+    var saved: [SavedRecord]
+    var follows: [String]
+    var blocks: [String]
+    var history: [CrateHistoryEntry]
+    var streak: Int
+}
+
+struct CrateDecisionDTO: Codable {
+    var trackID: String
+    var action: String
+    var listenSeconds: Double
+}
+
 struct CrateResponse: Codable {
+    var crateId: String?
     var dateKey: String
     var trackIDs: [String]
     var currentIndex: Int
     var recapSeen: Bool
     var opened: Bool
+    var decisions: [CrateDecisionDTO]?
+}
+
+struct UsernameAvailability: Codable {
+    var available: Bool
 }
 
 struct RemoteTrackDTO: Codable {
@@ -147,8 +176,26 @@ final class APIClient {
         try await send("/me", method: "GET", body: nil, authed: true)
     }
 
+    func state() async throws -> AccountState {
+        try await send("/state", method: "GET", body: nil, authed: true)
+    }
+
+    func usernameAvailable(_ username: String) async throws -> Bool {
+        let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? username
+        let wrap: UsernameAvailability = try await send("/auth/username-available?username=\(encoded)", method: "GET", body: nil, authed: true)
+        return wrap.available
+    }
+
     func updateProfile(_ body: [String: Any]) async throws {
         let _: ProfileWrap = try await send("/profile", method: "PUT", body: body, authed: true)
+    }
+
+    func uploadProfilePhoto(_ data: Data) async throws {
+        try await uploadPhoto(path: "/profile/photo", data: data)
+    }
+
+    func uploadArtistPhoto(_ data: Data) async throws {
+        try await uploadPhoto(path: "/artist/photo", data: data)
     }
 
     func catalog() async throws -> RemoteCatalogDTO {
@@ -183,6 +230,14 @@ final class APIClient {
     func dug() async throws -> [SavedRecord] {
         let wrap: DugWrap = try await send("/dug", method: "GET", body: nil, authed: true)
         return wrap.saved
+    }
+
+    func saveDug(_ trackID: String) async throws {
+        let _: OKResponse = try await send("/dug/\(trackID)", method: "POST", body: [:], authed: true)
+    }
+
+    func removeDug(_ trackID: String) async throws {
+        let _: OKResponse = try await send("/dug/\(trackID)", method: "DELETE", body: nil, authed: true)
     }
 
     func follow(_ artistID: String) async throws {
@@ -222,8 +277,12 @@ final class APIClient {
         return wrap.artistId
     }
 
-    func updateArtistProfile(bio: String) async throws {
-        let _: OKResponse = try await send("/artist/profile", method: "PUT", body: ["bio": bio], authed: true)
+    func updateArtistProfile(bio: String? = nil, name: String? = nil, links: String? = nil) async throws {
+        var body: [String: Any] = [:]
+        if let bio { body["bio"] = bio }
+        if let name { body["name"] = name }
+        if let links { body["links"] = links }
+        let _: OKResponse = try await send("/artist/profile", method: "PUT", body: body, authed: true)
     }
 
     func artistStats(_ artistID: String) async throws -> (Int, [ArtistTrackStats]) {
@@ -241,6 +300,7 @@ final class APIClient {
         request.httpMethod = "POST"
         let boundary = "undug-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
         if let token = APIClient.memoryToken ?? KeychainStore.loadToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -287,11 +347,33 @@ final class APIClient {
         var tracks: [ArtistTrackStats]
     }
 
+    private func uploadPhoto(path: String, data: Data) async throws {
+        guard let url = URL(string: path, relativeTo: APIConfig.baseURL) else { throw APIError.offline }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        let boundary = "undug-\(UUID().uuidString)"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
+        if let token = APIClient.memoryToken ?? KeychainStore.loadToken() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        var body = Data()
+        body.append("--\(boundary)\r\n")
+        body.append("Content-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\n")
+        body.append("Content-Type: image/jpeg\r\n\r\n")
+        body.append(data)
+        body.append("\r\n--\(boundary)--\r\n")
+        request.httpBody = body
+        let (responseData, response) = try await session.data(for: request)
+        try throwIfNeeded(data: responseData, response: response)
+    }
+
     private func send<T: Decodable>(_ path: String, method: String, body: [String: Any]?, authed: Bool) async throws -> T {
         guard let url = URL(string: path, relativeTo: APIConfig.baseURL) else { throw APIError.offline }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
         if authed, let token = APIClient.memoryToken ?? KeychainStore.loadToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }

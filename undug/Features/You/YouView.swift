@@ -2,17 +2,20 @@ import SwiftUI
 
 struct YouView: View {
     @Environment(AppModel.self) private var model
-    @State private var genres: Set<Genre> = []
     @State private var artistToOpen: Artist?
     @State private var showSettings = false
+    @State private var showEditProfile = false
+    @State private var showAllTaste = false
+    @State private var showAllFollowing = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    tasteSection
-                    statsSection
-                    followingSection
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    statsRow
+                    tasteCard
+                    followingCard
                     Button("Settings") { showSettings = true }
                         .font(.headline)
                         .foregroundStyle(Palette.warmHighlight)
@@ -27,122 +30,124 @@ struct YouView: View {
             .sheet(item: $artistToOpen) { artist in
                 NavigationStack { ArtistProfileView(artist: artist) }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-            }
+            .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showEditProfile) { EditProfileView() }
+            .sheet(isPresented: $showAllTaste) { TasteListView(artists: model.mostDugArtists.map(\.artist), onOpen: { artistToOpen = $0 }) }
+            .sheet(isPresented: $showAllFollowing) { TasteListView(artists: model.followedArtists, onOpen: { artistToOpen = $0 }) }
         }
-        .onAppear { genres = Set(model.profile.favoriteGenres) }
         .accessibilityIdentifier("youPage")
     }
 
-    private var tasteSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Taste")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Palette.ivory)
-            Text("Genres")
-                .font(.headline)
-                .foregroundStyle(Palette.ivory)
-            FlowChips(genres: Genre.allCases, selected: genres) { genre in
-                if genres.contains(genre) { genres.remove(genre) } else { genres.insert(genre) }
-                model.setFavoriteGenres(Array(genres))
-                Haptics.select()
+    private var header: some View {
+        HStack(spacing: 14) {
+            profilePhoto
+            VStack(alignment: .leading, spacing: 4) {
+                Text(displayName)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Palette.ivory)
+                Text("@\(model.profile.username ?? model.currentUser?.username ?? "listener")")
+                    .foregroundStyle(Palette.ivoryMuted)
+                Button("Edit profile") { showEditProfile = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.warmHighlight)
+                    .accessibilityIdentifier("editProfileButton")
             }
-            Text("Most dug")
-                .font(.headline)
+            Spacer()
+        }
+    }
+
+    private var profilePhoto: some View {
+        Group {
+            if let image = MediaLibrary.artwork(named: model.profile.photoFileName) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(Palette.sand)
+                    .padding(10)
+            }
+        }
+        .frame(width: 72, height: 72)
+        .clipShape(Circle())
+    }
+
+    private var displayName: String {
+        let name = model.profile.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        return model.profile.username ?? "You"
+    }
+
+    private var statsRow: some View {
+        HStack(spacing: 10) {
+            statCard("Streak", value: "\(model.diggingStreak)")
+            statCard("Dug", value: "\(model.saved.count)")
+            statCard("Crates", value: "\(model.crateHistory.count)")
+        }
+    }
+
+    private func statCard(_ title: String, value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.title3.weight(.bold))
                 .foregroundStyle(Palette.ivory)
-                .padding(.top, 4)
-            if model.mostDugArtists.isEmpty {
-                Text("Artists you dig will collect here.")
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(Palette.ivoryMuted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), glow: 0.35)
+    }
+
+    private var tasteCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            cardHeader("Taste") { showAllTaste = true }
+            if model.profile.favoriteGenres.isEmpty {
+                Text("Add genres in Edit profile.")
                     .foregroundStyle(Palette.ivoryMuted)
             } else {
-                ForEach(model.mostDugArtists, id: \.artist.id) { row in
+                Text(model.profile.favoriteGenres.map(\.title).joined(separator: " · "))
+                    .foregroundStyle(Palette.ivory)
+            }
+            if model.mostDugArtists.isEmpty {
+                Text("Artists you dig will collect here.")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.ivoryMuted)
+            } else {
+                ForEach(model.mostDugArtists.prefix(3), id: \.artist.id) { row in
                     Button {
                         artistToOpen = row.artist
                     } label: {
                         HStack {
-                            Text(row.artist.name)
-                                .foregroundStyle(Palette.ivory)
+                            Text(row.artist.name).foregroundStyle(Palette.ivory)
                             Spacer()
-                            Text("\(row.count)")
-                                .foregroundStyle(Palette.ivoryMuted)
+                            Text("\(row.count)").foregroundStyle(Palette.ivoryMuted)
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Text("Taste shift")
-                .font(.headline)
-                .foregroundStyle(Palette.ivory)
-                .padding(.top, 4)
-            Text("What you dug over the last four weeks.")
-                .font(.footnote)
-                .foregroundStyle(Palette.ivoryMuted)
-            ForEach(model.tasteShift) { week in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(week.label)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.ivory)
-                        Spacer()
-                        Text(week.summary)
-                            .font(.caption)
-                            .foregroundStyle(Palette.ivoryMuted)
-                    }
-                    GeometryReader { geo in
-                        HStack(spacing: 3) {
-                            ForEach(week.bars, id: \.genre) { bar in
-                                Capsule()
-                                    .fill(bar.genre == week.leading ? Palette.warmHighlight : Palette.sage.opacity(0.55))
-                                    .frame(width: max(6, geo.size.width * bar.share))
-                            }
-                        }
-                    }
-                    .frame(height: 8)
-                }
-            }
         }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
     }
 
-    private var statsSection: some View {
+    private var followingCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Digging")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Palette.ivory)
-            statRow("Streak", value: model.diggingStreak == 1 ? "1 day" : "\(model.diggingStreak) days")
-            statRow("Total dug", value: "\(model.saved.count)")
-            statRow("Found early", value: "\(model.earlyFindArtists.count)")
-            Text("Found early means you dug the artist while they were under 50 weekly listeners.")
-                .font(.footnote)
-                .foregroundStyle(Palette.ivoryMuted)
-            if !model.earlyFindArtists.isEmpty {
-                ForEach(model.earlyFindArtists) { artist in
-                    Button(artist.name) { artistToOpen = artist }
-                        .foregroundStyle(Palette.ivory)
-                }
-            }
-        }
-    }
-
-    private var followingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Following")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Palette.ivory)
+            cardHeader("Following") { showAllFollowing = true }
             if model.followedArtists.isEmpty {
-                Text("Artists you follow show up here. This list stays private.")
+                Text("Artists you follow show up here.")
                     .foregroundStyle(Palette.ivoryMuted)
             } else {
-                ForEach(model.followedArtists) { artist in
+                ForEach(model.followedArtists.prefix(3)) { artist in
                     Button {
                         artistToOpen = artist
                     } label: {
                         HStack {
-                            Text(artist.name)
-                                .foregroundStyle(Palette.ivory)
+                            Text(artist.name).foregroundStyle(Palette.ivory)
                             Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(Palette.ivoryMuted)
+                            Image(systemName: "chevron.right").foregroundStyle(Palette.ivoryMuted)
                         }
                     }
                     .buttonStyle(.plain)
@@ -150,34 +155,44 @@ struct YouView: View {
                 }
             }
         }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
     }
 
-    private func statRow(_ title: String, value: String) -> some View {
+    private func cardHeader(_ title: String, seeAll: @escaping () -> Void) -> some View {
         HStack {
             Text(title)
-                .foregroundStyle(Palette.ivoryMuted)
-            Spacer()
-            Text(value)
                 .font(.headline)
                 .foregroundStyle(Palette.ivory)
+            Spacer()
+            Button("See all", action: seeAll)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.warmHighlight)
         }
     }
 }
 
-struct TasteWeek: Identifiable, Equatable {
-    var id: String
-    var label: String
-    var summary: String
-    var leading: Genre?
-    var bars: [TasteBar]
-}
+private struct TasteListView: View {
+    var artists: [Artist]
+    var onOpen: (Artist) -> Void
+    @Environment(\.dismiss) private var dismiss
 
-struct TasteBar: Equatable {
-    var genre: Genre
-    var share: CGFloat
-}
-
-struct DugArtistCount {
-    var artist: Artist
-    var count: Int
+    var body: some View {
+        NavigationStack {
+            List(artists) { artist in
+                Button(artist.name) {
+                    dismiss()
+                    onOpen(artist)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background { UndugBackground() }
+            .navigationTitle("See all")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
 }
