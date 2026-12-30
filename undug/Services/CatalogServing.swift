@@ -1,0 +1,185 @@
+import Foundation
+
+protocol CatalogServing: AnyObject {
+    func loadCatalog() throws -> CatalogFile
+    func clipURL(for track: Track) -> URL?
+    func submit(_ submission: Submission) throws
+    func submissions() -> [Submission]
+    func updateSubmission(_ submission: Submission) throws
+    func reports() -> [ContentReport]
+    func addReport(_ report: ContentReport) throws
+    func resolveReport(id: String) throws
+}
+
+final class MockCatalogService: CatalogServing {
+    private let store: LocalStore
+    private var catalog: CatalogFile
+
+    init(store: LocalStore) {
+        self.store = store
+        if let url = MediaLibrary.catalogURL(),
+           let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(CatalogFile.self, from: data) {
+            self.catalog = decoded
+        } else {
+            self.catalog = CatalogFile(artists: [], tracks: [])
+        }
+        applyLocalOverrides()
+    }
+
+    func loadCatalog() throws -> CatalogFile {
+        applyLocalOverrides()
+        return catalog
+    }
+
+    func clipURL(for track: Track) -> URL? {
+        MediaLibrary.clipURL(named: track.clip)
+    }
+
+    func submit(_ submission: Submission) throws {
+        var items = store.loadSubmissions()
+        items.removeAll { $0.id == submission.id }
+        items.append(submission)
+        store.saveSubmissions(items)
+    }
+
+    func submissions() -> [Submission] {
+        store.loadSubmissions()
+    }
+
+    func updateSubmission(_ submission: Submission) throws {
+        try submit(submission)
+        if submission.status == .approved {
+            publish(submission)
+        }
+        if submission.status == .withdrawn {
+            withdrawPublished(submission)
+        }
+    }
+
+    func reports() -> [ContentReport] {
+        store.loadReports()
+    }
+
+    func addReport(_ report: ContentReport) throws {
+        var items = store.loadReports()
+        items.append(report)
+        store.saveReports(items)
+    }
+
+    func resolveReport(id: String) throws {
+        var items = store.loadReports()
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].resolved = true
+            store.saveReports(items)
+        }
+    }
+
+    func takedown(trackID: String) {
+        var hidden = store.loadHiddenTrackIDs()
+        hidden.insert(trackID)
+        store.saveHiddenTrackIDs(hidden)
+    }
+
+    func restore(trackID: String) {
+        var hidden = store.loadHiddenTrackIDs()
+        hidden.remove(trackID)
+        store.saveHiddenTrackIDs(hidden)
+    }
+
+    private func applyLocalOverrides() {
+        let hidden = store.loadHiddenTrackIDs()
+        catalog.tracks = catalog.tracks.map { track in
+            var copy = track
+            if hidden.contains(track.id) {
+                copy.status = .takenDown
+            }
+            return copy
+        }
+
+        let published = store.loadPublishedTracks()
+        for track in published where !catalog.tracks.contains(where: { $0.id == track.id }) {
+            catalog.tracks.append(track)
+        }
+        for track in published {
+            if let index = catalog.tracks.firstIndex(where: { $0.id == track.id }) {
+                catalog.tracks[index] = hidden.contains(track.id) ? {
+                    var copy = track
+                    copy.status = .takenDown
+                    return copy
+                }() : track
+            }
+        }
+
+        let extraArtists = store.loadPublishedArtists()
+        for artist in extraArtists where !catalog.artists.contains(where: { $0.id == artist.id }) {
+            catalog.artists.append(artist)
+        }
+    }
+
+    private func publish(_ submission: Submission) {
+        var artists = store.loadPublishedArtists()
+        if !catalog.artists.contains(where: { $0.id == submission.artistID }) &&
+            !artists.contains(where: { $0.id == submission.artistID }) {
+            artists.append(
+                Artist(
+                    id: submission.artistID,
+                    name: submission.artistID.replacingOccurrences(of: "-", with: " ").capitalized,
+                    city: "Pilot",
+                    bio: submission.bio,
+                    genres: [submission.primaryGenre.rawValue],
+                    weeklyListeners: 0,
+                    verified: true,
+                    artwork: submission.artworkFileName
+                )
+            )
+            store.savePublishedArtists(artists)
+        }
+
+        var tracks = store.loadPublishedTracks()
+        let track = Track(
+            id: submission.id,
+            artistId: submission.artistID,
+            title: submission.title,
+            primaryGenre: submission.primaryGenre.rawValue,
+            secondaryGenre: submission.secondaryGenre?.rawValue,
+            descriptors: submission.descriptors,
+            explicit: submission.explicit,
+            unreleased: submission.unreleased,
+            plannedReleaseDate: submission.plannedReleaseDate,
+            releaseURL: nil,
+            clip: submission.clipFileName,
+            durationSeconds: 30,
+            status: .approved,
+            territories: ["US", "CA", "GB", "AU"]
+        )
+        tracks.removeAll { $0.id == track.id }
+        tracks.append(track)
+        store.savePublishedTracks(tracks)
+        applyLocalOverrides()
+    }
+
+    private func withdrawPublished(_ submission: Submission) {
+        var tracks = store.loadPublishedTracks()
+        if let index = tracks.firstIndex(where: { $0.id == submission.id }) {
+            tracks[index].status = .withdrawn
+            store.savePublishedTracks(tracks)
+        }
+        takedown(trackID: submission.id)
+    }
+
+    func addReleaseLink(trackID: String, url: String) {
+        var tracks = store.loadPublishedTracks()
+        if let index = tracks.firstIndex(where: { $0.id == trackID }) {
+            tracks[index].releaseURL = url
+            tracks[index].unreleased = false
+            store.savePublishedTracks(tracks)
+        } else if var track = catalog.tracks.first(where: { $0.id == trackID }) {
+            track.releaseURL = url
+            track.unreleased = false
+            tracks.append(track)
+            store.savePublishedTracks(tracks)
+        }
+        applyLocalOverrides()
+    }
+}

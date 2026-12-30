@@ -1,0 +1,127 @@
+import SwiftUI
+
+struct ArtistProfileView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    var artist: Artist
+    @State private var showReport = false
+    @State private var confirmBlock = false
+
+    private var tracks: [Track] {
+        model.catalog.tracks.filter { $0.artistId == artist.id && $0.status == .approved && !model.blocked.contains(artist.id) }
+    }
+
+    var body: some View {
+        ZStack {
+            UndugBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    SleeveImage(artworkName: artist.artwork, cornerRadius: 22)
+                        .aspectRatio(1, contentMode: .fit)
+                    Text(artist.name)
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(Palette.ivory)
+                    Text("\(artist.city)  ·  \(artist.genres.joined(separator: " · "))")
+                        .foregroundStyle(Palette.ivoryMuted)
+                    Text(artist.bio)
+                        .foregroundStyle(Palette.ivory)
+
+                    HStack(spacing: 12) {
+                        PrimaryButton(title: model.follows.contains(artist.id) ? "Following" : "Follow") {
+                            model.toggleFollow(artist)
+                        }
+                        .accessibilityIdentifier("followArtist")
+                    }
+
+                    Text("Clips")
+                        .font(.headline)
+                        .foregroundStyle(Palette.chartreuse)
+
+                    ForEach(tracks) { track in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(track.title)
+                                        .font(.headline)
+                                        .foregroundStyle(Palette.ivory)
+                                    Text(label(for: track))
+                                        .font(.caption)
+                                        .foregroundStyle(Palette.ivoryMuted)
+                                }
+                                Spacer()
+                                Button(model.isSaved(track) ? "Saved" : "Save") {
+                                    model.toggleSave(track)
+                                }
+                                .foregroundStyle(Palette.chartreuse)
+                                Button {
+                                    if model.playback.currentTrackID == track.id {
+                                        model.togglePlayback()
+                                    } else {
+                                        model.play(track)
+                                    }
+                                } label: {
+                                    Image(systemName: model.playback.isPlaying && model.playback.currentTrackID == track.id ? "pause.fill" : "play.fill")
+                                        .foregroundStyle(Palette.charcoal)
+                                        .padding(8)
+                                        .background(Palette.chartreuse)
+                                        .clipShape(Circle())
+                                }
+                                .accessibilityLabel(model.playback.isPlaying && model.playback.currentTrackID == track.id ? "Pause \(track.title)" : "Play \(track.title)")
+                            }
+                            if let link = track.releaseURL, let url = URL(string: link), !track.unreleased {
+                                Button("Open reviewed release link") {
+                                    model.openReleaseLink(for: track)
+                                    openURL(url)
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Palette.chartreuse)
+                            } else if track.unreleased, let planned = track.plannedReleaseDate {
+                                Text("Planned date \(planned). The clip stays a preview until the artist confirms release.")
+                                    .font(.caption)
+                                    .foregroundStyle(Palette.ivoryMuted)
+                            }
+                        }
+                        .padding()
+                        .background(Palette.charcoalSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+
+                    HStack {
+                        Button("Report artist") { showReport = true }
+                        Spacer()
+                        Button("Block artist", role: .destructive) { confirmBlock = true }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.top, 8)
+                }
+                .padding(22)
+            }
+        }
+        .navigationTitle(artist.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Done") { dismiss() }
+            }
+        }
+        .sheet(isPresented: $showReport) {
+            ReportSheet(kind: .artist, targetID: artist.id, title: artist.name)
+        }
+        .confirmationDialog("Block \(artist.name)?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Block", role: .destructive) {
+                model.block(artist)
+                dismiss()
+            }
+        } message: {
+            Text("Blocked artists leave Today, Saved, and playback.")
+        }
+        .accessibilityIdentifier("artistProfile")
+    }
+
+    private func label(for track: Track) -> String {
+        if track.unreleased { return "Unreleased preview" }
+        if track.isReleased { return "Released" }
+        return track.primaryGenre
+    }
+}
