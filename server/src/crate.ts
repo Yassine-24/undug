@@ -310,6 +310,45 @@ async function ensureCrateLocked(client: PoolClient, userId: string, day: string
   );
 }
 
+/**
+ * Rebuild today's crate only when it has not been opened or acted on yet.
+ * This lets a newly seeded demo catalog reach people with a pre-created crate
+ * without changing picks they've already started listening to.
+ */
+export async function refreshUnopenedTodayCrates(): Promise<number> {
+  const candidates = await query<{ user_id: string; day: string; timezone: string }>(
+    `SELECT c.user_id, c.day::text, c.timezone
+     FROM daily_crates c
+     WHERE c.current_index = 0
+       AND c.opened = false
+       AND c.day = (now() AT TIME ZONE c.timezone)::date
+       AND NOT EXISTS (SELECT 1 FROM crate_events e WHERE e.crate_id = c.id)
+     ORDER BY c.user_id`,
+  );
+  let refreshed = 0;
+  for (const candidate of candidates.rows) {
+    const updated = await withTransaction(async (client) => {
+      const row = await readCrate(client, candidate.user_id, candidate.day, true);
+      if (!row || row.opened || row.current_index !== 0) return false;
+      const events = await client.query<{ id: string }>(
+        "SELECT id FROM crate_events WHERE crate_id = $1 LIMIT 1",
+        [row.id],
+      );
+      if (events.rows.length) return false;
+
+      const trackIDs = await generateTrackIDs(client, candidate.user_id, candidate.day);
+      await client.query("UPDATE daily_crates SET track_ids = $2 WHERE id = $1", [row.id, trackIDs]);
+      await client.query(
+        "UPDATE crate_history SET track_ids = $3 WHERE user_id = $1 AND day = $2",
+        [candidate.user_id, candidate.day, trackIDs],
+      );
+      return true;
+    });
+    if (updated) refreshed += 1;
+  }
+  return refreshed;
+}
+
 export async function crateHistory(userId: string) {
   const rows = await query<{ day: string; track_ids: string[] }>(
     "SELECT day::text, track_ids FROM crate_history WHERE user_id = $1 ORDER BY day DESC",

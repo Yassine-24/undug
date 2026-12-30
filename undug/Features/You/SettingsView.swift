@@ -3,78 +3,184 @@ import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
     @State private var showEditProfile = false
+    @State private var deletingAccount = false
+    @State private var deleteError: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Account") {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Make undug yours")
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(Palette.ivory)
+                        Text("Manage your profile, discovery, and account from one place.")
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.sand)
+                    }
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+                }
+
+                Section {
                     if let user = model.currentUser {
                         settingsRow("Email", value: user.email)
                         settingsRow("Username", value: "@\(user.username)")
                     }
-                    Button("Edit profile") { showEditProfile = true }
+                    Button {
+                        showEditProfile = true
+                    } label: {
+                        Label("Edit profile", systemImage: "person.crop.circle")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("ACCOUNT")
                 }
 
-                Section("Profile") {
-                    NavigationLink("Taste") { TasteSettingsView() }
-                    Button("Photo and bio") { showEditProfile = true }
-                }
-
-                Section("Listening") {
+                Section {
+                    NavigationLink {
+                        TasteSettingsView()
+                    } label: {
+                        Label("Favorite genres", systemImage: "waveform")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
                     Toggle("Learn from listening", isOn: Binding(
                         get: { model.profile.behavioralPersonalizationEnabled },
                         set: { model.setPersonalization($0) }
                     ))
+                    .tint(Palette.chartreuse)
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("DISCOVERY")
                 }
 
-                Section("Notifications") {
+                Section {
                     Toggle("Crate reminders", isOn: Binding(
                         get: { model.notificationsEnabled },
                         set: { model.setNotificationsEnabled($0) }
                     ))
+                    .tint(Palette.chartreuse)
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("NOTIFICATIONS")
                 }
 
-                Section("Privacy & Safety") {
-                    NavigationLink("Blocked artists") { BlockedArtistsSettingsView() }
+                Section {
+                    NavigationLink {
+                        BlockedArtistsSettingsView()
+                    } label: {
+                        Label("Blocked artists", systemImage: "hand.raised")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("PRIVACY & SAFETY")
                 }
 
-                Section("About") {
-                    NavigationLink("Privacy Policy") { LegalDocumentView(kind: .privacy) }
-                    NavigationLink("Terms of Use") { LegalDocumentView(kind: .terms) }
-                    NavigationLink("Support") { SupportView() }
+                Section {
+                    NavigationLink {
+                        LegalDocumentView(kind: .privacy)
+                    } label: {
+                        Label("Privacy policy", systemImage: "hand.raised.fill")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                    NavigationLink {
+                        LegalDocumentView(kind: .terms)
+                    } label: {
+                        Label("Terms of use", systemImage: "doc.text")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                    NavigationLink {
+                        SupportView()
+                    } label: {
+                        Label("Support", systemImage: "questionmark.circle")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
                     settingsRow("Version", value: "0.1.0")
+                        .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("ABOUT")
                 }
 
                 #if DEBUG
                 Section {
                     NavigationLink("Developer") { DeveloperSettingsView() }
+                        .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("DEVELOPER")
                 }
                 #endif
 
                 Section {
-                    Button("Sign out") { model.logOut() }
-                }
-
-                Section {
-                    Button("Delete account", role: .destructive) { confirmDelete = true }
+                    Button {
+                        model.logOut()
+                        dismiss()
+                    } label: {
+                        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                    Button(role: .destructive) {
+                        confirmDelete = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            if deletingAccount { ProgressView().tint(.red) }
+                            Text(deletingAccount ? "Deleting account…" : "Delete account")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .disabled(deletingAccount)
+                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                } header: {
+                    sectionHeader("ACCOUNT ACTIONS")
                 }
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowSeparatorTint(Palette.moss.opacity(0.48))
             .background { UndugBackground() }
+            .foregroundStyle(Palette.ivory)
+            .tint(Palette.warmHighlight)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Delete this account?", isPresented: $confirmDelete) {
                 Button("Delete account", role: .destructive) {
-                    Task { await model.deleteAccount() }
+                    Task {
+                        deletingAccount = true
+                        defer { deletingAccount = false }
+                        do {
+                            try await model.deleteAccount()
+                            dismiss()
+                        } catch {
+                            deleteError = error.localizedDescription
+                        }
+                    }
                 }
+                .disabled(deletingAccount)
+            } message: {
+                Text("This permanently removes your account, saved music, profile, and artist uploads.")
             }
             .sheet(isPresented: $showEditProfile) {
                 EditProfileView()
             }
+            .alert("Account deletion failed", isPresented: Binding(
+                get: { deleteError != nil },
+                set: { if !$0 { deleteError = nil } }
+            )) {
+                Button("OK", role: .cancel) { deleteError = nil }
+            } message: {
+                Text(deleteError ?? "Please try again.")
+            }
         }
         .accessibilityIdentifier("settingsScreen")
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.bold))
+            .tracking(1.2)
+            .foregroundStyle(Palette.sand)
     }
 
     private func settingsRow(_ title: String, value: String) -> some View {

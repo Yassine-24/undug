@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
-import { query } from "./db.js";
+import { pool, query } from "./db.js";
 import {
   hashPassword,
   hashToken,
@@ -133,7 +133,11 @@ app.post("/auth/reset", async (request, reply) => {
 app.delete("/auth/account", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  await deleteAccountData(user.id);
+  const result = await deleteAccountData(user.id);
+  if (result === "not-found") return reply.code(404).send({ error: "Account not found" });
+  if (result === "last-admin") {
+    return reply.code(409).send({ error: "The last administrator account can't be deleted." });
+  }
   return { ok: true };
 });
 
@@ -635,6 +639,27 @@ app.get("/admin/users", async (request, reply) => {
   return { users: rows.rows };
 });
 
+app.delete("/admin/users/:id", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const id = (request.params as { id: string }).id;
+  if (id === user.id) {
+    return reply.code(409).send({ error: "You can't delete the admin account you're using." });
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return reply.code(400).send({ error: "Invalid account id" });
+  }
+  const result = await deleteAccountData(id, user.id);
+  if (result === "not-found") return reply.code(404).send({ error: "Account not found" });
+  if (result === "last-admin") {
+    return reply.code(409).send({ error: "The last administrator account can't be deleted." });
+  }
+  if (result === "self-delete") {
+    return reply.code(409).send({ error: "You can't delete the admin account you're using." });
+  }
+  return { ok: true };
+});
+
 app.post("/admin/users/:id/ban", async (request, reply) => {
   const user = await requireRole(request, reply, ["admin"]);
   if (!user) return;
@@ -793,43 +818,77 @@ async function createArtistForUser(userId: string, username: string) {
   return artistId;
 }
 
-async function deleteAccountData(userId: string) {
-  const artists = await query<{ id: string; artwork_key: string | null }>(
-    "SELECT id, artwork_key FROM artists WHERE owner_user_id = $1",
-    [userId],
-  );
-  const artistIDs = artists.rows.map((row) => row.id);
-  const submissions = await query<{ clip_key: string; cover_key: string | null; profile_photo_key: string | null }>(
-    "SELECT clip_key, cover_key, profile_photo_key FROM submissions WHERE artist_user_id = $1",
-    [userId],
-  );
-  const tracks = artistIDs.length
-    ? await query<{ clip_key: string; cover_key: string | null }>(
-        "SELECT clip_key, cover_key FROM tracks WHERE artist_id = ANY($1::text[])",
-        [artistIDs],
-      )
-    : { rows: [] as { clip_key: string; cover_key: string | null }[] };
-  const profile = await query<{ photo_key: string | null }>("SELECT photo_key FROM profiles WHERE user_id = $1", [userId]);
-  const keys = new Set<string>();
-  for (const row of artists.rows) if (row.artwork_key) keys.add(row.artwork_key);
-  for (const row of submissions.rows) {
-    keys.add(row.clip_key);
-    if (row.cover_key) keys.add(row.cover_key);
-    if (row.profile_photo_key) keys.add(row.profile_photo_key);
+async function deleteAccountData(
+  userId: string,
+  actingAdminId?: string,
+): Promise<"not-found" | "last-admin" | "self-delete" | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Serialize account deletes so concurrent admin removals can't both pass
+    // the last-admin check using stale counts.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["undug.account-deletion"]);
+    if (actingAdminId === userId) {
+      await client.query("ROLLBACK");
+      return "self-delete";
+    }
+    const target = await client.query<{ role: string }>("SELECT role FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    if (!target.rows[0]) {
+      await client.query("ROLLBACK");
+      return "not-found";
+    }
+    if (target.rows[0].role === "admin") {
+      const admins = await client.query<{ id: string }>("SELECT id FROM users WHERE role = 'admin' FOR UPDATE");
+      if (admins.rows.length <= 1) {
+        await client.query("ROLLBACK");
+        return "last-admin";
+      }
+    }
+
+    const artists = await client.query<{ id: string; artwork_key: string | null }>(
+      "SELECT id, artwork_key FROM artists WHERE owner_user_id = $1",
+      [userId],
+    );
+    const artistIDs = artists.rows.map((row) => row.id);
+    const submissions = await client.query<{ clip_key: string; cover_key: string | null; profile_photo_key: string | null }>(
+      "SELECT clip_key, cover_key, profile_photo_key FROM submissions WHERE artist_user_id = $1",
+      [userId],
+    );
+    const tracks = artistIDs.length
+      ? await client.query<{ clip_key: string; cover_key: string | null }>(
+          "SELECT clip_key, cover_key FROM tracks WHERE artist_id = ANY($1::text[])",
+          [artistIDs],
+        )
+      : { rows: [] as { clip_key: string; cover_key: string | null }[] };
+    const profile = await client.query<{ photo_key: string | null }>("SELECT photo_key FROM profiles WHERE user_id = $1", [userId]);
+    const keys = new Set<string>();
+    for (const row of artists.rows) if (row.artwork_key) keys.add(row.artwork_key);
+    for (const row of submissions.rows) {
+      keys.add(row.clip_key);
+      if (row.cover_key) keys.add(row.cover_key);
+      if (row.profile_photo_key) keys.add(row.profile_photo_key);
+    }
+    for (const row of tracks.rows) {
+      keys.add(row.clip_key);
+      if (row.cover_key) keys.add(row.cover_key);
+    }
+    if (profile.rows[0]?.photo_key) keys.add(profile.rows[0].photo_key);
+    if (keys.size) {
+      await client.query("DELETE FROM media_objects WHERE key = ANY($1::text[])", [Array.from(keys)]);
+    }
+    if (artistIDs.length) {
+      await client.query("DELETE FROM tracks WHERE artist_id = ANY($1::text[])", [artistIDs]);
+      await client.query("DELETE FROM artists WHERE id = ANY($1::text[])", [artistIDs]);
+    }
+    await client.query("DELETE FROM users WHERE id = $1", [userId]);
+    await client.query("COMMIT");
+    return null;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
-  for (const row of tracks.rows) {
-    keys.add(row.clip_key);
-    if (row.cover_key) keys.add(row.cover_key);
-  }
-  if (profile.rows[0]?.photo_key) keys.add(profile.rows[0].photo_key);
-  if (keys.size) {
-    await query("DELETE FROM media_objects WHERE key = ANY($1::text[])", [Array.from(keys)]);
-  }
-  if (artistIDs.length) {
-    await query("DELETE FROM tracks WHERE artist_id = ANY($1::text[])", [artistIDs]);
-    await query("DELETE FROM artists WHERE id = ANY($1::text[])", [artistIDs]);
-  }
-  await query("DELETE FROM users WHERE id = $1", [userId]);
 }
 
 async function userFromRequestSafe(request: Parameters<typeof userFromRequest>[0]) {
@@ -1010,4 +1069,14 @@ export { app };
 
 if (process.env.UNDUG_NO_LISTEN !== "1") {
   await app.listen({ port, host: "0.0.0.0" });
+  if (process.env.UNDUG_SEED_DEMO_ON_START === "1") {
+    const { seedDemoCatalog } = await import("./seed.js");
+    void seedDemoCatalog()
+      .then((refreshedCrates) => {
+        app.log.info({ refreshedCrates }, "Demo catalog seed completed");
+      })
+      .catch((error) => {
+        app.log.error({ err: error }, "Demo catalog seed failed");
+      });
+  }
 }

@@ -161,14 +161,37 @@ function UsersPage() {
   const [q, setQ] = useState("");
   const [users, setUsers] = useState<User[]>([]);
   const [invite, setInvite] = useState("");
+  const [deletingID, setDeletingID] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   async function load(query = q) {
     const data = await api<{ users: User[] }>(`/admin/users?q=${encodeURIComponent(query)}`);
     setUsers(data.users);
+  }
+  async function deleteUser(user: User) {
+    const confirmed = window.confirm(
+      `Permanently delete @${user.username}? This removes the account, saved activity, and artist uploads.`,
+    );
+    if (!confirmed) return;
+    setDeletingID(user.id);
+    setError("");
+    setNotice("");
+    try {
+      await api(`/admin/users/${user.id}`, { method: "DELETE" });
+      setUsers((current) => current.filter((row) => row.id !== user.id));
+      setNotice(`Deleted @${user.username}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete that account.");
+    } finally {
+      setDeletingID(null);
+    }
   }
   useEffect(() => { load("").catch((err) => alert(err.message)); }, []);
   return (
     <div>
       <h1>Users</h1>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {notice && <p className="notice success" role="status">{notice}</p>}
       <div className="row">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email or username" />
         <button onClick={() => load()}>Search</button>
@@ -189,6 +212,14 @@ function UsersPage() {
                 <button className="secondary" onClick={async () => { await api(`/admin/users/${user.id}/ban`, { method: "POST", body: JSON.stringify({ banned: !user.banned }) }); await load(); }}>{user.banned ? "Unban" : "Ban"}</button>
                 <button className="secondary" onClick={async () => { await api(`/admin/users/${user.id}/role`, { method: "POST", body: JSON.stringify({ role: "artist" }) }); await load(); }}>Grant artist</button>
                 <button className="secondary" onClick={async () => { await api(`/admin/users/${user.id}/role`, { method: "POST", body: JSON.stringify({ role: "reviewer" }) }); await load(); }}>Grant reviewer</button>
+                <button
+                  className="danger"
+                  disabled={deletingID === user.id}
+                  aria-label={`Delete account @${user.username}`}
+                  onClick={() => deleteUser(user)}
+                >
+                  {deletingID === user.id ? "Deleting…" : "Delete account"}
+                </button>
               </td>
             </tr>
           ))}

@@ -109,6 +109,7 @@ struct RemoteArtistDTO: Codable {
     var verified: Bool
     var artwork: String
     var artworkURL: String?
+    var links: String?
 }
 
 struct RemoteCatalogDTO: Codable {

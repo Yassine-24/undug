@@ -1551,14 +1551,10 @@ final class AppModel {
         playback.stop(resetProgress: true)
     }
 
-    func deleteAccount() async {
-        do {
-            try await APIClient.shared.deleteAccount()
-            resetPilot()
-            logOut()
-        } catch {
-            lastError = error.localizedDescription
-        }
+    func deleteAccount() async throws {
+        try await APIClient.shared.deleteAccount()
+        resetPilot()
+        logOut()
     }
 
     private func restoreSession() async {
@@ -1685,7 +1681,7 @@ final class AppModel {
             })
             catalog = CatalogFile(
                 artists: remote.artists.map {
-                    Artist(id: $0.id, name: $0.name, city: $0.city, bio: $0.bio, genres: $0.genres, weeklyListeners: $0.weeklyListeners, verified: $0.verified, artwork: ($0.artwork as NSString).lastPathComponent)
+                    Artist(id: $0.id, name: $0.name, city: $0.city, bio: $0.bio, genres: $0.genres, weeklyListeners: $0.weeklyListeners, verified: $0.verified, artwork: ($0.artwork as NSString).lastPathComponent, links: $0.links)
                 },
                 tracks: remote.tracks.map {
                     Track(

@@ -16,8 +16,9 @@ Do not commit connection strings, `.env` files, or admin passwords.
    - `MEDIA_STORE=postgres`
    - `PUBLIC_BASE_URL` — the public Render URL, for signed media links
    - `CORS_ORIGIN` — comma-separated browser origins, trimmed. Example: `https://undugadmin.netlify.app,https://undug-admin.onrender.com,http://localhost:5173`
-7. After the first deploy, run migrations if the build step did not, then seed demo artists and tracks only if you still want sample data:
+7. After the first deploy, run migrations if the build step did not, then seed demo artists and tracks only if you still want sample data. Run `npm run seed` again whenever you change `undug/Resources/catalog.json`; it uploads the bundled media, updates the matching demo rows, and refreshes only today's crates that have not been opened or acted on. For a one-time live seed, set `UNDUG_SEED_DEMO_ON_START=1` on the API service, deploy, then remove the variable or set it to `0` immediately after the seed completes:
    - `npm run seed`
+   - Crates that already started stay intact; new samples can enter the next crate.
 8. Create the first admin from a trusted machine with `DATABASE_URL` set:
    - `ADMIN_EMAIL=admin@undug.app ADMIN_PASSWORD=... npm run admin:create`
 9. Before a public launch, remove demo rows:

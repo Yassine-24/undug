@@ -165,7 +165,7 @@ struct ClipCropView: View {
         reader.add(output)
         reader.startReading()
         var values: [CGFloat] = []
-        var step = duration > 180 ? 96 : 32
+        let step = duration > 180 ? 96 : 32
         while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
             let length = CMBlockBufferGetDataLength(block)
             var data = Data(count: length)

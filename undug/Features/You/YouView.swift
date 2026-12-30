@@ -5,8 +5,15 @@ struct YouView: View {
     @State private var artistToOpen: Artist?
     @State private var showSettings = false
     @State private var showEditProfile = false
-    @State private var showAllTaste = false
+    @State private var showAllFavorites = false
+    @State private var showAllDug = false
     @State private var showAllFollowing = false
+
+    private var favoriteArtists: [Artist] {
+        model.profile.favoriteArtistIDs
+            .compactMap { model.artistsByID[$0] }
+            .filter { !model.blocked.contains($0.id) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -14,14 +21,23 @@ struct YouView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     statsRow
+                    favoriteArtistsCard
                     tasteCard
+                    if !model.mostDugArtists.isEmpty { mostDugCard }
                     followingCard
-                    Button("Settings") { showSettings = true }
-                        .font(.headline)
-                        .foregroundStyle(Palette.warmHighlight)
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Label("Settings", systemImage: "slider.horizontal.3")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .foregroundStyle(Palette.warmHighlight)
+                    }
+                    .buttonStyle(.plain)
                         .accessibilityIdentifier("openSettings")
                 }
-                .padding(22)
+                .padding(20)
                 .padding(.bottom, 24)
             }
             .background { UndugBackground() }
@@ -32,8 +48,15 @@ struct YouView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showEditProfile) { EditProfileView() }
-            .sheet(isPresented: $showAllTaste) { TasteListView(artists: model.mostDugArtists.map(\.artist), onOpen: { artistToOpen = $0 }) }
-            .sheet(isPresented: $showAllFollowing) { TasteListView(artists: model.followedArtists, onOpen: { artistToOpen = $0 }) }
+            .sheet(isPresented: $showAllFavorites) {
+                TasteListView(title: "Favorite artists", artists: favoriteArtists, onOpen: { artistToOpen = $0 })
+            }
+            .sheet(isPresented: $showAllDug) {
+                TasteListView(title: "Most dug", artists: model.mostDugArtists.map(\.artist), onOpen: { artistToOpen = $0 })
+            }
+            .sheet(isPresented: $showAllFollowing) {
+                TasteListView(title: "Following", artists: model.followedArtists, onOpen: { artistToOpen = $0 })
+            }
         }
         .accessibilityIdentifier("youPage")
     }
@@ -100,32 +123,108 @@ struct YouView: View {
         .undugGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), glow: 0.35)
     }
 
-    private var tasteCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            cardHeader("Taste") { showAllTaste = true }
-            if model.profile.favoriteGenres.isEmpty {
-                Text("Add genres in Edit profile.")
-                    .foregroundStyle(Palette.ivoryMuted)
-            } else {
-                Text(model.profile.favoriteGenres.map(\.title).joined(separator: " · "))
-                    .foregroundStyle(Palette.ivory)
-            }
-            if model.mostDugArtists.isEmpty {
-                Text("Artists you dig will collect here.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ivoryMuted)
-            } else {
-                ForEach(model.mostDugArtists.prefix(3), id: \.artist.id) { row in
+    private var favoriteArtistsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            cardHeader("Favorite artists") { showAllFavorites = true }
+            if favoriteArtists.isEmpty {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Pick artists you want to keep close.")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.ivoryMuted)
                     Button {
-                        artistToOpen = row.artist
+                        model.selectedTab = .today
                     } label: {
-                        HStack {
-                            Text(row.artist.name).foregroundStyle(Palette.ivory)
-                            Spacer()
-                            Text("\(row.count)").foregroundStyle(Palette.ivoryMuted)
-                        }
+                        Label("Explore today’s crate", systemImage: "square.stack")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
+                    .foregroundStyle(Palette.warmHighlight)
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(favoriteArtists) { artist in
+                            Button {
+                                artistToOpen = artist
+                            } label: {
+                                favoriteArtistTile(artist)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(artist.name), favorite artist")
+                            .accessibilityIdentifier("favorite-\(artist.id)")
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .contentMargins(.trailing, 4, for: .scrollContent)
+            }
+        }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.42)
+    }
+
+    private func favoriteArtistTile(_ artist: Artist) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Group {
+                if let image = MediaLibrary.artwork(named: artist.artwork) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    ZStack {
+                        LinearGradient(
+                            colors: [Palette.moss, Palette.charcoalSoft],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Text(AppModel.monogram(artist.name))
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(Palette.ivory)
+                    }
+                }
+            }
+            .frame(width: 104, height: 104)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Text(artist.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.ivory)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: 104, alignment: .leading)
+            Text(artist.genres.first ?? "Artist")
+                .font(.caption)
+                .foregroundStyle(Palette.ivoryMuted)
+                .lineLimit(1)
+                .frame(width: 104, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var tasteCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Your sound")
+                    .font(.headline)
+                    .foregroundStyle(Palette.ivory)
+                Spacer()
+                Button("Edit") { showEditProfile = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.warmHighlight)
+                    .frame(minHeight: 44)
+            }
+            if model.profile.favoriteGenres.isEmpty {
+                Text("Choose a few genres and your crate will learn where to dig.")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.ivoryMuted)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 8) {
+                    ForEach(model.profile.favoriteGenres) { genre in
+                        Text(genre.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Palette.ivory)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(Palette.moss.opacity(0.42), in: Capsule())
+                    }
                 }
             }
         }
@@ -133,11 +232,40 @@ struct YouView: View {
         .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
     }
 
+    private var mostDugCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            cardHeader("Most dug") { showAllDug = true }
+            ForEach(model.mostDugArtists.prefix(3), id: \.artist.id) { row in
+                Button {
+                    artistToOpen = row.artist
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "opticaldisc")
+                            .foregroundStyle(Palette.sand)
+                            .frame(width: 22)
+                        Text(row.artist.name)
+                            .foregroundStyle(Palette.ivory)
+                        Spacer()
+                        Text("\(row.count) digs")
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.28)
+    }
+
     private var followingCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             cardHeader("Following") { showAllFollowing = true }
             if model.followedArtists.isEmpty {
-                Text("Artists you follow show up here.")
+                Text("Follow an artist from their profile to find them here.")
+                    .font(.subheadline)
                     .foregroundStyle(Palette.ivoryMuted)
             } else {
                 ForEach(model.followedArtists.prefix(3)) { artist in
@@ -149,6 +277,7 @@ struct YouView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(Palette.ivoryMuted)
                         }
+                        .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("following-\(artist.id)")
@@ -168,6 +297,7 @@ struct YouView: View {
             Button("See all", action: seeAll)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Palette.warmHighlight)
+                .frame(minHeight: 44)
         }
     }
 }
@@ -191,6 +321,7 @@ struct DugArtistCount {
 }
 
 private struct TasteListView: View {
+    var title: String = "Artists"
     var artists: [Artist]
     var onOpen: (Artist) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -205,7 +336,7 @@ private struct TasteListView: View {
             }
             .scrollContentBackground(.hidden)
             .background { UndugBackground() }
-            .navigationTitle("See all")
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

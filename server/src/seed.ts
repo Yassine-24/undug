@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { query, pool } from "./db.js";
 import { createMediaStore } from "./storage.js";
+import { refreshUnopenedTodayCrates } from "./crate.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const catalog = JSON.parse(fs.readFileSync(path.join(root, "undug/Resources/catalog.json"), "utf8")) as {
@@ -40,11 +41,11 @@ const catalog = JSON.parse(fs.readFileSync(path.join(root, "undug/Resources/cata
 const media = createMediaStore();
 
 async function putFile(key: string, file: string, type: string) {
-  if (!fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) throw new Error(`Missing demo media file: ${file}`);
   await media.put(key, fs.readFileSync(file), type, true);
 }
 
-async function seed() {
+export async function seedDemoCatalog() {
   for (const artist of catalog.artists) {
     const artworkKey = artist.artwork ? `artwork/${artist.artwork}` : null;
     if (artist.artwork) {
@@ -75,8 +76,14 @@ async function seed() {
         excerpt_start_seconds, demo
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,true)
       ON CONFLICT (id) DO UPDATE SET
-        title = EXCLUDED.title, status = EXCLUDED.status, clip_key = EXCLUDED.clip_key,
-        cover_key = EXCLUDED.cover_key, demo = true`,
+        artist_id = EXCLUDED.artist_id, title = EXCLUDED.title,
+        primary_genre = EXCLUDED.primary_genre, secondary_genre = EXCLUDED.secondary_genre,
+        descriptors = EXCLUDED.descriptors, explicit = EXCLUDED.explicit,
+        unreleased = EXCLUDED.unreleased, planned_release_date = EXCLUDED.planned_release_date,
+        release_url = EXCLUDED.release_url, clip_key = EXCLUDED.clip_key,
+        duration_seconds = EXCLUDED.duration_seconds, status = EXCLUDED.status,
+        territories = EXCLUDED.territories, cover_key = EXCLUDED.cover_key,
+        excerpt_start_seconds = EXCLUDED.excerpt_start_seconds, demo = true`,
       [
         track.id,
         track.artistId,
@@ -97,11 +104,19 @@ async function seed() {
       ],
     );
   }
-  console.log(`seeded ${catalog.artists.length} demo artists and ${catalog.tracks.length} demo tracks`);
-  await pool.end();
+  const refreshedCrates = await refreshUnopenedTodayCrates();
+  console.log(
+    `seeded ${catalog.artists.length} demo artists and ${catalog.tracks.length} demo tracks; refreshed ${refreshedCrates} unopened crates`,
+  );
+  return refreshedCrates;
 }
 
-seed().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  seedDemoCatalog()
+    .then(() => pool.end())
+    .catch(async (error) => {
+      console.error(error);
+      process.exitCode = 1;
+      await pool.end();
+    });
+}

@@ -70,8 +70,12 @@ struct MainTabView: View {
 
             Group {
                 if model.isArtistAccount {
-                    if model.selectedTab == .post {
-                        PostSongFlow(embedded: true)
+                    if model.selectedTab == .today {
+                        TodayView(
+                            showSettings: $showSettings,
+                            wordmarkNamespace: wordmarkNamespace,
+                            launchSettled: !model.launchAnimationPending
+                        )
                     } else if model.selectedTab == .you {
                         YouView()
                     } else {
@@ -137,8 +141,8 @@ struct MainTabView: View {
     private var glassTabBar: some View {
         HStack(spacing: 8) {
             if model.isArtistAccount {
-                tabButton(title: "Studio", system: "music.note.house", tab: .today)
-                tabButton(title: "Post", system: "plus.circle.fill", tab: .post)
+                tabButton(title: "Today", system: "square.stack", tab: .today)
+                tabButton(title: "Studio", system: "music.note.house", tab: .dug)
                 tabButton(title: "You", system: "person.crop.circle", tab: .you)
             } else {
                 tabButton(title: "Today", system: "square.stack", tab: .today)
@@ -176,6 +180,10 @@ struct MainTabView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(tab == .today ? "tabToday" : (tab == .dug ? "tabDug" : (tab == .post ? "tabPost" : "tabYou")))
+        .accessibilityIdentifier(
+            tab == .today ? "tabToday" :
+                (tab == .dug ? (model.isArtistAccount ? "tabStudio" : "tabDug") :
+                    (tab == .post ? "tabPost" : "tabYou"))
+        )
     }
 }

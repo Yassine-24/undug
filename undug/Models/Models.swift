@@ -86,6 +86,7 @@ struct Artist: Identifiable, Codable, Hashable {
     var verified: Bool
     /// Profile photo filename. Empty when the artist has not added one.
     var artwork: String
+    var links: String? = nil
 }
 
 enum SleeveFill: Equatable, Hashable {

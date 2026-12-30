@@ -208,3 +208,37 @@ test("delete account removes the user, artist tracks, and invalidates the token"
   const leftover = await query("SELECT id FROM submissions WHERE id = $1", [submission.id]);
   assert.equal(leftover.rowCount, 0);
 });
+
+test("admins can delete accounts from the users panel", async () => {
+  const target = await signup(`adminremoves${Date.now()}`, "listener");
+  const adminID = crypto.randomUUID();
+  const adminName = `adminremove${Date.now()}`;
+  await query(
+    "INSERT INTO users (id, email, username, password_hash, role) VALUES ($1, $2, $3, $4, 'admin')",
+    [adminID, `${adminName}@example.com`, adminName, "x"],
+  );
+  const { signToken } = await import("../src/auth.js");
+  const adminToken = signToken({
+    id: adminID,
+    email: `${adminName}@example.com`,
+    username: adminName,
+    role: "admin",
+    banned: false,
+  });
+
+  const denied = await app.inject({
+    method: "DELETE",
+    url: `/admin/users/${target.user.id}`,
+    headers: { authorization: `Bearer ${target.token}` },
+  });
+  assert.equal(denied.statusCode, 403);
+
+  const deleted = await app.inject({
+    method: "DELETE",
+    url: `/admin/users/${target.user.id}`,
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(deleted.statusCode, 200, deleted.body);
+  const account = await query("SELECT id FROM users WHERE id = $1", [target.user.id]);
+  assert.equal(account.rowCount, 0);
+});
