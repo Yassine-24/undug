@@ -385,12 +385,12 @@ final class APIClient {
         guard let url = URL(string: path, relativeTo: APIConfig.baseURL) else { throw APIError.offline }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
         if authed, let token = APIClient.memoryToken ?? KeychainStore.loadToken() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         do {
