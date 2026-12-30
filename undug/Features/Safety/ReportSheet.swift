@@ -38,7 +38,7 @@ struct ReportSheet: View {
                     }
                     if submitted {
                         Text("Report received. A reviewer will look at it.")
-                            .foregroundStyle(Palette.chartreuse)
+                            .foregroundStyle(Palette.warmHighlight)
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -70,7 +70,7 @@ struct SupportView: View {
         Form {
             Section("Support and rights") {
                 Text("This form works without an artist account. Use it for copyright notices, intimate-image requests, and pilot support.")
-                Text("Pilot contact: nina.v@example.com")
+                Text("Contact: support@undug.app")
                     .font(.footnote)
             }
             Section("Public request") {

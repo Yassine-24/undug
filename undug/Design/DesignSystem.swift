@@ -1,11 +1,17 @@
 import SwiftUI
 
 enum Palette {
-    static let charcoal = Color(red: 23 / 255, green: 25 / 255, blue: 23 / 255)
-    static let ivory = Color(red: 245 / 255, green: 241 / 255, blue: 232 / 255)
+    /// Near-black Glass background. `charcoal` stays the token name used across the app.
+    static let charcoal = Color(red: 18 / 255, green: 19 / 255, blue: 22 / 255)
+    /// Cream primary text. `ivory` stays the token name used across the app.
+    static let ivory = Color(red: 245 / 255, green: 228 / 255, blue: 210 / 255)
     static let chartreuse = Color(red: 200 / 255, green: 240 / 255, blue: 74 / 255)
-    static let charcoalSoft = Color(red: 36 / 255, green: 39 / 255, blue: 36 / 255)
-    static let ivoryMuted = Color(red: 245 / 255, green: 241 / 255, blue: 232 / 255).opacity(0.72)
+    static let charcoalSoft = Color(red: 28 / 255, green: 30 / 255, blue: 34 / 255)
+    static let sand = Color(red: 200 / 255, green: 167 / 255, blue: 126 / 255)
+    static let warmHighlight = Color(red: 231 / 255, green: 199 / 255, blue: 160 / 255)
+    static let sage = Color(red: 161 / 255, green: 163 / 255, blue: 141 / 255)
+    static let moss = Color(red: 98 / 255, green: 104 / 255, blue: 90 / 255)
+    static let ivoryMuted = sand
 }
 
 enum Haptics {
@@ -49,17 +55,67 @@ struct WordmarkView: View {
 
 struct UndugBackground: View {
     var body: some View {
-        Palette.charcoal.ignoresSafeArea()
+        ZStack {
+            Palette.charcoal
+            RadialGradient(
+                colors: [Palette.warmHighlight.opacity(0.16), Palette.charcoal.opacity(0)],
+                center: .top,
+                startRadius: 20,
+                endRadius: 420
+            )
+        }
+        .ignoresSafeArea()
     }
 }
 
 extension View {
     @ViewBuilder
-    func undugGlass<S: Shape>(in shape: S) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
-        } else {
-            self.background(.ultraThinMaterial, in: shape)
+    func undugGlass<S: Shape>(in shape: S, glow: Double = 0.55) -> some View {
+        let rim = min(1, max(0, glow))
+        Group {
+            if #available(iOS 26.0, *) {
+                self.glassEffect(.regular, in: shape)
+            } else {
+                self.background(.ultraThinMaterial, in: shape)
+            }
+        }
+        .overlay {
+            shape
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            Palette.ivory.opacity(0.28 + rim * 0.5),
+                            Palette.sage.opacity(0.35 + rim * 0.4),
+                            Palette.warmHighlight.opacity(0.3 + rim * 0.5)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.15
+                )
+                .shadow(color: Palette.warmHighlight.opacity(0.16 + rim * 0.42), radius: 7 + rim * 10)
+                .shadow(color: Palette.sage.opacity(0.12 + rim * 0.28), radius: 12 + rim * 8)
+        }
+    }
+
+    func glassRim<S: InsettableShape>(in shape: S, glow: Double = 0.5) -> some View {
+        let rim = min(1, max(0, glow))
+        return overlay {
+            shape
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Palette.ivory.opacity(0.22 + rim * 0.55),
+                            Palette.sage.opacity(0.28 + rim * 0.4),
+                            Palette.warmHighlight.opacity(0.34 + rim * 0.5)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.2 + rim * 0.8
+                )
+                .shadow(color: Palette.warmHighlight.opacity(0.18 + rim * 0.5), radius: 6 + rim * 12)
+                .shadow(color: Palette.sage.opacity(0.12 + rim * 0.3), radius: 10 + rim * 8)
         }
     }
 }
@@ -76,7 +132,7 @@ struct PrimaryButton: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .foregroundStyle(filled ? Palette.charcoal : Palette.ivory)
-                .background(filled ? Palette.chartreuse : Palette.charcoalSoft)
+                .background(filled ? Palette.warmHighlight : Palette.charcoalSoft)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -95,7 +151,7 @@ struct GenreChip: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .foregroundStyle(selected ? Palette.charcoal : Palette.ivory)
-                .background(selected ? Palette.chartreuse : Palette.charcoalSoft)
+                .background(selected ? Palette.sage : Palette.moss.opacity(0.55))
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)

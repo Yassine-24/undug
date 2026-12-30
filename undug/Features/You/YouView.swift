@@ -2,12 +2,9 @@ import SwiftUI
 
 struct YouView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @State private var genres: Set<Genre> = []
-    @State private var artistCode = ""
-    @State private var reviewerCode = ""
-    @State private var inviteMessage: String?
     @State private var artistToOpen: Artist?
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack {
@@ -16,21 +13,22 @@ struct YouView: View {
                     tasteSection
                     statsSection
                     followingSection
-                    settingsSection
+                    Button("Settings") { showSettings = true }
+                        .font(.headline)
+                        .foregroundStyle(Palette.warmHighlight)
+                        .accessibilityIdentifier("openSettings")
                 }
                 .padding(22)
                 .padding(.bottom, 24)
             }
-            .background(Palette.charcoal.ignoresSafeArea())
+            .background { UndugBackground() }
             .navigationTitle("You")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
             .sheet(item: $artistToOpen) { artist in
                 NavigationStack { ArtistProfileView(artist: artist) }
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
             }
         }
         .onAppear { genres = Set(model.profile.favoriteGenres) }
@@ -95,7 +93,7 @@ struct YouView: View {
                         HStack(spacing: 3) {
                             ForEach(week.bars, id: \.genre) { bar in
                                 Capsule()
-                                    .fill(bar.genre == week.leading ? Palette.chartreuse : Palette.ivory.opacity(0.35))
+                                    .fill(bar.genre == week.leading ? Palette.warmHighlight : Palette.sage.opacity(0.55))
                                     .frame(width: max(6, geo.size.width * bar.share))
                             }
                         }
@@ -154,103 +152,6 @@ struct YouView: View {
         }
     }
 
-    private var settingsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Settings")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Palette.ivory)
-
-            settingsCard(title: "Account") {
-                if let age = model.profile.ageBand {
-                    Text("Age band: \(age.title)")
-                }
-                Text("This pilot keeps your listening on this device.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ivoryMuted)
-            }
-
-            settingsCard(title: "Notifications") {
-                Toggle("Crate reminders", isOn: Binding(
-                    get: { model.notificationsEnabled },
-                    set: { model.setNotificationsEnabled($0) }
-                ))
-                .tint(Palette.chartreuse)
-                Text("A local reminder when a new crate is ready. Nothing is sent from a server in this pilot.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ivoryMuted)
-            }
-
-            settingsCard(title: "Privacy") {
-                Toggle("Learn from listening", isOn: Binding(
-                    get: { model.profile.behavioralPersonalizationEnabled },
-                    set: { model.setPersonalization($0) }
-                ))
-                .tint(Palette.chartreuse)
-                Text(model.profile.ageBand == .teen
-                     ? "Teen personalization stays off unless you turn it on. Digs and follows stay private."
-                     : "When this is off, picks use genres and follows only.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ivoryMuted)
-                Text("There is no public profile, follower list, or comments.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ivoryMuted)
-            }
-
-            settingsCard(title: "Artist invite") {
-                if model.profile.ageBand?.canUpload != true {
-                    Text("Artist tools require an invitation and an 18+ check.")
-                } else if model.profile.artistInviteUnlocked {
-                    NavigationLink("Open artist studio") { ArtistStudioView() }
-                } else {
-                    TextField("Invite code", text: $artistCode)
-                        .textInputAutocapitalization(.characters)
-                    Button("Unlock studio") {
-                        inviteMessage = model.unlockArtist(code: artistCode)
-                            ? "Studio unlocked."
-                            : "That invite is not valid for this account."
-                    }
-                }
-            }
-
-            settingsCard(title: "Reviewer") {
-                if model.profile.reviewerUnlocked {
-                    NavigationLink("Open review queue") { ReviewQueueView() }
-                } else {
-                    TextField("Reviewer code", text: $reviewerCode)
-                        .textInputAutocapitalization(.characters)
-                    Button("Unlock review queue") {
-                        inviteMessage = model.unlockReviewer(code: reviewerCode)
-                            ? "Review queue unlocked."
-                            : "That reviewer code is not valid."
-                    }
-                }
-            }
-
-            settingsCard(title: "Safety") {
-                NavigationLink("Support and rights form") { SupportView() }
-                Text("Blocked artists: \(model.blocked.count)")
-            }
-
-            settingsCard(title: "Pilot") {
-                Text("This build uses a local sample catalog. No backend keys are required.")
-                Text("Demo artist code: UNDUG-ARTIST")
-                    .font(.footnote)
-                Text("Demo reviewer code: UNDUG-REVIEW")
-                    .font(.footnote)
-                Button("Reset local pilot data", role: .destructive) {
-                    model.resetPilot()
-                    dismiss()
-                }
-            }
-
-            if let inviteMessage {
-                Text(inviteMessage)
-                    .foregroundStyle(Palette.ivoryMuted)
-            }
-        }
-        .foregroundStyle(Palette.ivory)
-    }
-
     private func statRow(_ title: String, value: String) -> some View {
         HStack {
             Text(title)
@@ -260,19 +161,6 @@ struct YouView: View {
                 .font(.headline)
                 .foregroundStyle(Palette.ivory)
         }
-    }
-
-    private func settingsCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(Palette.ivory)
-            content()
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.charcoalSoft)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

@@ -1,43 +1,51 @@
 # undug
 
-Native SwiftUI iOS app for discovering emerging independent musicians. Dig deeper.
+Native SwiftUI iOS app for discovering emerging independent musicians.
 
-This repository holds the pilot MVP: a daily listener crate, a Dug crate of kept records, a local ranking engine, invited artist submission, and a reviewer queue. The app runs entirely on sample data. No backend keys are required.
+This repository holds the listener app, the Node/Postgres API in `/server`, and the admin site in `/admin`. A local mock catalog remains available as offline/demo mode behind `CatalogServing`.
 
 ## Open the project
 
 1. Open `undug.xcodeproj` in Xcode 16 or later.
 2. Choose an iPhone simulator running iOS 17 or later.
-3. Run the `undug` scheme.
+3. Start the API, then run the `undug` scheme.
 
-The first launch asks for age, optional genres, and optional favorite artists. Listeners must be 16 or older.
+The first launch asks you to create an account. Listeners must be 18 or older and confirm the Terms and Privacy Policy.
+
+## Local API
+
+```bash
+cd server
+cp .env.example .env
+# Set DATABASE_URL to your local Postgres database.
+npm install
+npm run migrate
+npm run seed
+npm run dev
+```
+
+The Simulator talks to `http://localhost:8787` by default. Change the API URL in Settings on a debug build.
+
+## Admin
+
+```bash
+cd admin
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Create the first admin with `npm run admin:create` in `/server`. Role checks happen on the server.
 
 ## Sample catalog
 
-`undug/Resources` contains a generated catalog of fictional artists, original placeholder sleeves, and original 30-second clips. Nothing in the sample set is taken from Spotify, Apple Music, or any other streaming catalog.
-
-Regenerate media with:
-
-```bash
-python3 Scripts/generate_sample_media.py
-```
-
-## Demo access
-
-- Artist studio: Settings → invite code `UNDUG-ARTIST` (18+ accounts only)
-- Reviewer queue: Settings → reviewer code `UNDUG-REVIEW`
+`undug/Resources` contains a generated catalog of fictional artists, original placeholder sleeves, and original 30-second clips. Nothing in the sample set is taken from Spotify, Apple Music, or any other streaming catalog. Seeded server rows are marked as demo data. Remove them before launch with `npm run seed:remove-demo` in `/server`.
 
 ## Architecture
 
 - SwiftUI, iOS 17+
-- `CatalogServing` plus `MockCatalogService` so a hosted database can replace the local sample later
+- `CatalogServing` plus `MockCatalogService` for offline/demo mode
 - Daily ranking uses genres, tags, dug records, follows, and revisits. No paid model.
 - About 20% of each crate is reserved for lower-exposure artists who match the listener
-- Teen behavioral personalization is off by default
-- Analytics stay on device behind `AnalyticsLogging`
-
-## Pilot metrics logged locally
-
-- First listen after 10 seconds of active play, or an earlier dig or follow
-- Dug-track revisits within 7 days
-- Follows, digs, more-picks requests, reports, and takedowns
+- Auth tokens stay in the Keychain
+- Legal drafts live in `/legal` and are marked for lawyer review

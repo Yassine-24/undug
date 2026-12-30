@@ -35,7 +35,7 @@ struct ArtistProfileView: View {
                             HStack(spacing: 8) {
                                 if model.follows.contains(artist.id) {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(Palette.chartreuse)
+                                        .foregroundStyle(Palette.warmHighlight)
                                 }
                                 Text(model.follows.contains(artist.id) ? "Following" : "Follow")
                                     .font(.headline)
@@ -43,7 +43,7 @@ struct ArtistProfileView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .foregroundStyle(model.follows.contains(artist.id) ? Palette.ivory : Palette.charcoal)
-                            .background(model.follows.contains(artist.id) ? Palette.charcoalSoft : Palette.chartreuse)
+                            .background(model.follows.contains(artist.id) ? Palette.charcoalSoft : Palette.warmHighlight)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                         .buttonStyle(.plain)

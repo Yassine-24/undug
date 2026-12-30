@@ -7,6 +7,12 @@ struct BlurredArtworkBackground: View {
         GeometryReader { geo in
             ZStack {
                 Palette.charcoal
+                RadialGradient(
+                    colors: [Palette.warmHighlight.opacity(0.14), Palette.charcoal.opacity(0)],
+                    center: .top,
+                    startRadius: 16,
+                    endRadius: 380
+                )
                 if let sleeve {
                     SleeveMedia(sleeve: sleeve)
                         .frame(width: geo.size.width, height: geo.size.height)
@@ -36,6 +42,7 @@ struct BlurredArtworkBackground: View {
 struct VinylDisc: View {
     var label: Color
     var spinning: Bool
+    var rimGlow: Double = 0.5
     @State private var frozenAngle = 0.0
     @State private var spinStartedAt: Date?
 
@@ -66,8 +73,21 @@ struct VinylDisc: View {
                     .padding(CGFloat(8 + ring * 8))
             }
             Circle()
-                .stroke(Palette.chartreuse.opacity(0.9), lineWidth: 3)
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            Palette.ivory.opacity(0.35 + rimGlow * 0.5),
+                            Palette.sage.opacity(0.4 + rimGlow * 0.35),
+                            Palette.warmHighlight.opacity(0.45 + rimGlow * 0.45)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 2.4 + rimGlow * 1.6
+                )
                 .padding(6)
+                .shadow(color: Palette.warmHighlight.opacity(0.2 + rimGlow * 0.55), radius: 6 + rimGlow * 10)
+                .shadow(color: Palette.sage.opacity(0.16 + rimGlow * 0.3), radius: 10 + rimGlow * 8)
             Circle()
                 .fill(label)
                 .padding(54)
@@ -110,7 +130,7 @@ struct RecordSleeveView: View {
             let full = max(tucked, geo.size.width - vinylSize - 2)
             let offset = tucked + (full - tucked) * min(1, max(0, vinylReveal))
             ZStack(alignment: .leading) {
-                VinylDisc(label: Color(red: 0.42, green: 0.28, blue: 0.18), spinning: isPlaying && showsChrome)
+                VinylDisc(label: Color(red: 0.42, green: 0.28, blue: 0.18), spinning: isPlaying && showsChrome, rimGlow: 0.5)
                     .frame(width: vinylSize, height: vinylSize)
                     .offset(x: offset)
                     .opacity(showsChrome ? 0.98 : 0)
@@ -202,10 +222,7 @@ struct RecordSleeveView: View {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(Color.white.opacity(0.1), lineWidth: 1)
-        )
+        .glassRim(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), glow: 0.5)
         .shadow(color: .black.opacity(0.45), radius: 24, y: 16)
     }
 
@@ -333,7 +350,7 @@ struct BrandedPlaceholderSleeve: View {
             Color(red: 0.18, green: 0.16, blue: 0.12)
         ]
         let accents = [
-            Palette.chartreuse,
+            Palette.warmHighlight,
             Palette.ivory,
             Color(red: 0.72, green: 0.62, blue: 0.42),
             Color(red: 0.55, green: 0.62, blue: 0.48)

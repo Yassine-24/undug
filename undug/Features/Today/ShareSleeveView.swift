@@ -22,14 +22,24 @@ struct ShareSleeveCard: View {
             Spacer(minLength: 0)
             Text("dug on undug")
                 .font(.headline)
-                .foregroundStyle(Palette.chartreuse)
+                .foregroundStyle(Palette.warmHighlight)
             Text(link)
                 .font(.footnote)
                 .foregroundStyle(Palette.ivoryMuted)
         }
         .padding(36)
         .frame(width: 360, height: 640, alignment: .topLeading)
-        .background(Palette.charcoal)
+        .background {
+            ZStack {
+                Palette.charcoal
+                RadialGradient(
+                    colors: [Palette.warmHighlight.opacity(0.18), Palette.charcoal.opacity(0)],
+                    center: .top,
+                    startRadius: 10,
+                    endRadius: 280
+                )
+            }
+        }
     }
 }
 
@@ -73,7 +83,7 @@ struct ShareCardPreview: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Palette.charcoal.ignoresSafeArea()
+                UndugBackground()
                 ShareSleeveCard(
                     sleeve: sleeve,
                     title: track.title,

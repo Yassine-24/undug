@@ -17,7 +17,7 @@ struct CrateHistoryView: View {
                         selected = entry
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.dateKey)
+                            Text(Self.readableDate(entry.dateKey))
                                 .font(.headline)
                                 .foregroundStyle(Palette.ivory)
                             Text("\(entry.trackIDs.count) records")
@@ -41,6 +41,18 @@ struct CrateHistoryView: View {
             }
         }
         .accessibilityIdentifier("crateHistory")
+    }
+
+    static func readableDate(_ key: String) -> String {
+        let parser = DateFormatter()
+        parser.calendar = Calendar(identifier: .gregorian)
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: key) else { return key }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .full
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
     }
 }
 
@@ -79,7 +91,7 @@ private struct CrateHistoryDetail: View {
             }
             .scrollContentBackground(.hidden)
             .background(Palette.charcoal)
-            .navigationTitle(entry.dateKey)
+            .navigationTitle(CrateHistoryView.readableDate(entry.dateKey))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

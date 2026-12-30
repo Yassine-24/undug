@@ -22,10 +22,6 @@ enum RankingEngine {
         return availableArtists
     }
 
-    static func extraCount(availableArtists: Int) -> Int {
-        min(5, availableArtists)
-    }
-
     static func build(_ input: RankingInput) -> [Track] {
         let eligible = eligibleTracks(input)
         guard !eligible.isEmpty else { return [] }

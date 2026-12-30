@@ -61,8 +61,12 @@ struct TodayView: View {
                 model.preloadCurrentClip()
                 model.preloadUpcomingClips()
                 model.preloadCrateArtwork()
-            } else if let track = model.currentTrack, model.playback.currentTrackID != track.id {
-                model.play(track)
+            } else if let track = model.currentTrack {
+                model.preloadCurrentClip()
+                if model.playback.currentTrackID != track.id {
+                    model.playback.preload(track: track, url: model.clipURL(for: track))
+                }
+                model.preloadUpcomingClips()
             } else {
                 model.preloadUpcomingClips()
             }
@@ -107,11 +111,8 @@ struct TodayView: View {
                 }
             }
         }
-        .task {
-            while !Task.isCancelled {
-                model.tickListenProgress()
-                try? await Task.sleep(for: .milliseconds(200))
-            }
+        .onChange(of: model.playback.activeSeconds) { _, _ in
+            model.tickListenProgress()
         }
     }
 
@@ -200,7 +201,7 @@ struct TodayView: View {
             .foregroundStyle(Palette.charcoal)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(Palette.chartreuse)
+            .background(Palette.warmHighlight)
             .clipShape(Capsule())
             .accessibilityLabel("Swipe right to dig, swipe left to skip")
             .accessibilityIdentifier("swipeHint")
@@ -312,11 +313,11 @@ struct TodayView: View {
                 Button {
                     showSettings = true
                 } label: {
-                    Image(systemName: "person.crop.circle")
+                    Image(systemName: "gearshape")
                         .font(.title3)
                         .foregroundStyle(Palette.ivory)
                 }
-                .accessibilityLabel("You")
+                .accessibilityLabel("Settings")
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
@@ -417,6 +418,7 @@ struct TodayView: View {
                     stampOpacity: flying.dug ? 1 : 0,
                     showsChrome: true,
                     scrubEnabled: false,
+                    rimGlow: flying.dug ? 1 : 0.48,
                     onArtistTap: nil,
                     onScrub: nil
                 )
@@ -437,10 +439,11 @@ struct TodayView: View {
         let playing = model.playback.currentTrackID == track.id && model.playback.isPlaying
         let progress = model.playback.currentTrackID == track.id ? model.playback.progress : 0
         let dugProgress = min(1, max(0, drag.width / 120))
+        let pastThreshold = drag.width > 110
         let vinyl: CGFloat = {
             if !isTop { return 0 }
-            if dugProgress > 0.02 { return dugProgress }
-            if playing { return 0.55 }
+            if pastThreshold { return 0.5 }
+            if playing { return 0.28 }
             return 0
         }()
         return TallSleeveView(
@@ -457,6 +460,7 @@ struct TodayView: View {
             showsChrome: isTop && (!crateOpening || chromeRevealed),
             scrubEnabled: isTop,
             cornerRadius: stackStartPose && isTop ? 16.2 : 28,
+            rimGlow: isTop && (pastThreshold || model.rimGlowBoost) ? 1 : 0.48,
             onArtistTap: { showArtist = true },
             onScrub: { value, active in
                 model.playback.setScrubbing(active)
@@ -573,7 +577,7 @@ struct TodayView: View {
             } label: {
                 Image(systemName: following ? "checkmark.circle.fill" : "person.badge.plus")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(following ? Palette.chartreuse : Palette.ivory)
+                    .foregroundStyle(following ? Palette.warmHighlight : Palette.ivory)
             }
             .accessibilityLabel(following ? "Following" : "Follow")
             .accessibilityIdentifier("followArtist")
@@ -590,7 +594,7 @@ struct TodayView: View {
         .foregroundStyle(Palette.ivory)
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
-        .undugGlass(in: Capsule())
+        .undugGlass(in: Capsule(), glow: (drag.width > 110 || model.rimGlowBoost) ? 1 : 0.55)
     }
 
     private var emptyState: some View {

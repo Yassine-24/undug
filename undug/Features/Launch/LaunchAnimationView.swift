@@ -5,6 +5,7 @@ struct LaunchAnimationView: View {
     var namespace: Namespace.ID
     var reduceMotion: Bool
     var holdMidFrame: Bool
+    var landsInHeader: Bool
     var onFinished: () -> Void
 
     @State private var finished = false
@@ -28,12 +29,12 @@ struct LaunchAnimationView: View {
                     fullWordmark
                         .frame(width: min(geo.size.width - 48, 280))
                         .opacity(overlayOpacity)
-                } else if presentingFullMark {
+                } else if presentingFullMark || model.launchWordmarkPresented {
                     flyingWordmark(in: geo.size)
                         .opacity(overlayOpacity)
                 } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: finished || presentingFullMark)) { context in
-                        assemblingWordmark(in: geo.size, elapsed: displayElapsed(at: context.date))
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: finished || presentingFullMark)) { _ in
+                        assemblingWordmark(in: geo.size, elapsed: displayElapsed())
                     }
                 }
             }
@@ -66,42 +67,60 @@ struct LaunchAnimationView: View {
         let width = canvas.width * scale
         let height = canvas.height * scale
         return fullWordmark
-            .frame(width: settling ? 22 * 3.2 : width, height: settling ? 22 : height)
+            .frame(width: settling && landsInHeader ? 22 * 3.2 : width, height: settling && landsInHeader ? 22 : height)
             .matchedGeometryEffect(
                 id: "headerWordmark",
                 in: namespace,
                 properties: .frame,
                 anchor: .center,
-                isSource: !settling
+                isSource: landsInHeader && !settling
             )
     }
 
     private func assemblingWordmark(in size: CGSize, elapsed: TimeInterval) -> some View {
-        let shown = revealedWidth(elapsed: elapsed)
-        let startScale = min((size.width * 0.78) / uWidth, (size.height * 0.38) / 380)
-        let fitShown = (size.width - 36) / max(shown, 1)
-        let scale = min(startScale, fitShown)
+        let scale = fullMarkScale(in: size)
         let drawn = CGSize(width: canvas.width * scale, height: canvas.height * scale)
-        let visibleWidth = shown * scale
-        let x = (size.width - visibleWidth) / 2
         let disc = discProgress(elapsed: elapsed)
 
-        return ZStack(alignment: .topLeading) {
-            layer("LaunchU", scale: scale)
-            layer("LaunchDisc", scale: scale)
-                .offset(y: (1 - disc) * drawn.height * 0.42)
-                .opacity(disc)
-            layer("LaunchN", scale: scale).opacity(letterOpacity(0, elapsed: elapsed))
-            layer("LaunchD", scale: scale).opacity(letterOpacity(1, elapsed: elapsed))
-            layer("LaunchU2", scale: scale).opacity(letterOpacity(2, elapsed: elapsed))
-            layer("LaunchG", scale: scale).opacity(letterOpacity(3, elapsed: elapsed))
+        return ZStack {
+            ZStack(alignment: .topLeading) {
+                layer("LaunchU", scale: scale)
+                layer("LaunchDisc", scale: scale)
+                    .offset(y: (1 - disc) * drawn.height * 0.42)
+                    .opacity(disc)
+                slidingLetter("LaunchN", index: 0, scale: scale, elapsed: elapsed)
+                slidingLetter("LaunchD", index: 1, scale: scale, elapsed: elapsed)
+                slidingLetter("LaunchU2", index: 2, scale: scale, elapsed: elapsed)
+                slidingLetter("LaunchG", index: 3, scale: scale, elapsed: elapsed)
+            }
+            .frame(width: drawn.width, height: drawn.height, alignment: .topLeading)
         }
-        .frame(width: drawn.width, height: drawn.height, alignment: .topLeading)
-        .offset(x: x, y: (size.height - drawn.height) / 2)
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .clipped()
+        .frame(width: size.width, height: size.height)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+
+    private func slidingLetter(_ name: String, index: Int, scale: CGFloat, elapsed: TimeInterval) -> some View {
+        let progress = letterProgress(index, elapsed: elapsed)
+        let starts: [CGFloat] = [330, 613, 905, 1210]
+        let ends: [CGFloat] = [613, 905, 1210, 1491]
+        let start = starts[index] * scale
+        let span = (ends[index] - starts[index]) * scale
+        return layer(name, scale: scale)
+            .offset(x: (1 - progress) * -18)
+            .mask(alignment: .leading) {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: start)
+                    Rectangle().frame(width: max(0, span * progress))
+                    Spacer(minLength: 0)
+                }
+            }
+    }
+
+    private func letterProgress(_ index: Int, elapsed: TimeInterval) -> CGFloat {
+        let start = letterStart(index)
+        let t = min(1, max(0, (elapsed - start) / 0.22))
+        return CGFloat(t * t * (3 - 2 * t))
     }
 
     private func fullMarkScale(in size: CGSize) -> CGFloat {
@@ -147,8 +166,8 @@ struct LaunchAnimationView: View {
             .frame(width: canvas.width * scale, height: canvas.height * scale)
     }
 
-    private func displayElapsed(at date: Date) -> TimeInterval {
-        let elapsed = model.launchElapsed(at: date)
+    private func displayElapsed() -> TimeInterval {
+        let elapsed = model.launchElapsed()
         if holdMidFrame { return min(elapsed, holdElapsed) }
         return elapsed
     }
@@ -171,6 +190,11 @@ struct LaunchAnimationView: View {
             return
         }
 
+        if model.launchWordmarkPresented || LaunchRuntime.presented {
+            presentingFullMark = true
+            model.presentLaunchWordmark()
+        }
+
         while !Task.isCancelled && !finished && model.launchSkipAt == nil && model.launchElapsed() < fullMarkAt {
             try? await Task.sleep(for: .milliseconds(16))
         }
@@ -184,7 +208,9 @@ struct LaunchAnimationView: View {
         let skipping = model.launchSkipAt != nil
         withAnimation(skipping ? .easeOut(duration: 0.22) : .spring(response: 0.34, dampingFraction: 0.9)) {
             settling = true
-            model.landLaunchWordmark()
+            if landsInHeader {
+                model.landLaunchWordmark()
+            }
         }
 
         let settleMs = skipping ? 220 : 340

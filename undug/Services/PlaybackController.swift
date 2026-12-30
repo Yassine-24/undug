@@ -33,6 +33,27 @@ final class PlaybackController {
 
     init() {}
 
+    func observeInterruptions() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let type = typeValue.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            if type == .began {
+                self.pause()
+            } else if type == .ended {
+                let optionsValue = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
+                let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue ?? 0)
+                if options.contains(.shouldResume) {
+                    self.resume()
+                }
+            }
+        }
+    }
+
     func preload(track: Track, url: URL?) {
         guard let url else { return }
         let start = max(0, track.excerptStartSeconds)

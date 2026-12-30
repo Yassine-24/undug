@@ -16,6 +16,7 @@ struct TallSleeveView: View {
     var showsChrome: Bool
     var scrubEnabled: Bool
     var cornerRadius: CGFloat = 28
+    var rimGlow: Double = 0.5
     var onArtistTap: (() -> Void)?
     var onScrub: ((Double, Bool) -> Void)?
 
@@ -36,7 +37,7 @@ struct TallSleeveView: View {
             }()
 
             ZStack(alignment: .top) {
-                VinylDisc(label: Color(red: 0.42, green: 0.28, blue: 0.18), spinning: isPlaying && showsChrome)
+                VinylDisc(label: Color(red: 0.42, green: 0.28, blue: 0.18), spinning: isPlaying && showsChrome, rimGlow: rimGlow)
                     .frame(width: vinylSize, height: vinylSize)
                     .offset(y: -peek)
                     .opacity(showsChrome ? 0.98 : 0)
@@ -91,10 +92,7 @@ struct TallSleeveView: View {
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(Color.white.opacity(0.1), lineWidth: 1)
-        )
+        .glassRim(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), glow: rimGlow)
         .shadow(color: .black.opacity(0.45), radius: 24, y: 16)
     }
 

@@ -3,10 +3,9 @@ import SwiftUI
 struct OnboardingFlow: View {
     @Environment(AppModel.self) private var model
     @State private var step = 0
-    @State private var age: AgeBand?
     @State private var genres: Set<Genre> = []
     @State private var artists: Set<String> = []
-    @State private var personalization = false
+    @State private var personalization = true
 
     var body: some View {
         ZStack {
@@ -15,10 +14,8 @@ struct OnboardingFlow: View {
                 if step == 0 {
                     welcome
                 } else if step == 1 {
-                    ageStep
-                } else if step == 2 {
                     genreStep
-                } else if step == 3 {
+                } else if step == 2 {
                     artistStep
                 } else {
                     personalizationStep
@@ -32,9 +29,6 @@ struct OnboardingFlow: View {
         VStack(spacing: 24) {
             Spacer()
             WordmarkView(light: false, height: 72)
-            Text("Dig deeper.")
-                .font(.title2.weight(.medium))
-                .foregroundStyle(Palette.charcoal)
             Text("A daily crate of emerging independent music. Dig what you want to hear again.")
                 .font(.body)
                 .foregroundStyle(Palette.charcoal.opacity(0.72))
@@ -49,42 +43,12 @@ struct OnboardingFlow: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .foregroundStyle(Palette.charcoal)
-                    .background(Palette.chartreuse)
+                    .background(Palette.warmHighlight)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 28)
             .accessibilityIdentifier("startListening")
-        }
-    }
-
-    private var ageStep: some View {
-        onboardingChrome(title: "How old are you?", subtitle: "Listeners need to be 16 or older. Artists must be 18 or older and invited.") {
-            ForEach(AgeBand.allCases) { band in
-                Button {
-                    age = band
-                    Haptics.select()
-                    if band == .under16 {
-                        model.completeOnboarding(age: band, genres: [], artists: [], personalization: false)
-                    } else {
-                        personalization = band == .adult
-                        step = 2
-                    }
-                } label: {
-                    HStack {
-                        Text(band.title)
-                            .font(.headline)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                    }
-                    .foregroundStyle(Palette.ivory)
-                    .padding()
-                    .background(Palette.charcoalSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("age-\(band.rawValue)")
-            }
         }
     }
 
@@ -95,13 +59,16 @@ struct OnboardingFlow: View {
                 Haptics.select()
             }
             Spacer()
-            PrimaryButton(title: "Continue") { step = 3 }
+            PrimaryButton(title: "Continue") { step = 2 }
             Button("Skip taste setup") {
                 genres = []
                 artists = []
-                step = 4
+                step = 3
             }
             .foregroundStyle(Palette.ivoryMuted)
+            Button("Back") { step = 0 }
+                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityIdentifier("onboardingBack")
         }
     }
 
@@ -125,10 +92,10 @@ struct OnboardingFlow: View {
                                     .foregroundStyle(Palette.ivoryMuted)
                             }
                             .padding(8)
-                            .background(artists.contains(artist.id) ? Palette.chartreuse.opacity(0.18) : Palette.charcoalSoft)
+                            .background(artists.contains(artist.id) ? Palette.sage.opacity(0.28) : Palette.charcoalSoft)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(artists.contains(artist.id) ? Palette.chartreuse : .clear, lineWidth: 2)
+                                    .stroke(artists.contains(artist.id) ? Palette.sage : Palette.moss.opacity(0.7), lineWidth: 2)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
@@ -136,36 +103,38 @@ struct OnboardingFlow: View {
                     }
                 }
             }
-            PrimaryButton(title: "Continue") { step = 4 }
+            PrimaryButton(title: "Continue") { step = 3 }
+            Button("Back") { step = 1 }
+                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityIdentifier("onboardingBack")
         }
     }
 
     private var personalizationStep: some View {
         onboardingChrome(
-            title: age == .teen ? "Recommendations" : "Learn from listening",
-            subtitle: age == .teen
-                ? "For ages 16 and 17, undug starts with the genres you pick. Learning from saves, follows, and skips stays off unless you turn it on."
-                : "undug can use saves, follows, and revisits to shape later crates. You can change this later."
+            title: "Learn from listening",
+            subtitle: "undug can use saves, follows, and revisits to shape later crates. You can change this later."
         ) {
             Toggle(isOn: $personalization) {
                 Text("Use listening to personalize picks")
                     .foregroundStyle(Palette.ivory)
             }
-            .tint(Palette.chartreuse)
+            .tint(Palette.warmHighlight)
             .padding()
             .background(Palette.charcoalSoft)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             Spacer()
             PrimaryButton(title: "Open today’s crate") {
-                guard let age else { return }
                 model.completeOnboarding(
-                    age: age,
                     genres: Array(genres),
                     artists: Array(artists),
                     personalization: personalization
                 )
             }
             .accessibilityIdentifier("finishOnboarding")
+            Button("Back") { step = 2 }
+                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityIdentifier("onboardingBack")
         }
     }
 

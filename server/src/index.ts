@@ -1,0 +1,939 @@
+import "dotenv/config";
+import crypto from "node:crypto";
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
+import { query } from "./db.js";
+import {
+  hashPassword,
+  hashToken,
+  requireRole,
+  requireUser,
+  signToken,
+  verifyPassword,
+  type AuthUser,
+  type Role,
+} from "./auth.js";
+import { buildCrate, dailyCount, type RankArtist, type RankTrack } from "./ranking.js";
+import { createMediaStore, signMediaURL, verifyMediaSignature } from "./storage.js";
+
+const app = Fastify({ logger: true, bodyLimit: 25 * 1024 * 1024 });
+const media = createMediaStore();
+const port = Number(process.env.PORT ?? 8787);
+
+await app.register(cors, {
+  origin: (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(","),
+  credentials: true,
+});
+await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } });
+
+app.get("/health", async () => {
+  await query("SELECT 1");
+  return { ok: true };
+});
+
+app.post("/auth/signup", async (request, reply) => {
+  const body = request.body as {
+    email?: string;
+    username?: string;
+    password?: string;
+    ageConfirmed?: boolean;
+  };
+  const email = body.email?.trim().toLowerCase() ?? "";
+  const username = body.username?.trim() ?? "";
+  const password = body.password ?? "";
+  if (!body.ageConfirmed) return reply.code(400).send({ error: "Confirm you are 18 or older" });
+  if (!email.includes("@") || username.length < 2 || password.length < 8) {
+    return reply.code(400).send({ error: "Email, username, and a password of at least 8 characters are required" });
+  }
+  const id = crypto.randomUUID();
+  try {
+    await query(
+      "INSERT INTO users (id, email, username, password_hash, role) VALUES ($1, $2, $3, $4, 'listener')",
+      [id, email, username, await hashPassword(password)],
+    );
+    await query("INSERT INTO profiles (user_id) VALUES ($1)", [id]);
+  } catch {
+    return reply.code(409).send({ error: "That email or username is already taken" });
+  }
+  const user = { id, email, username, role: "listener" as Role, banned: false };
+  return { token: signToken(user), user: publicUser(user) };
+});
+
+app.post("/auth/login", async (request, reply) => {
+  const body = request.body as { email?: string; password?: string };
+  const email = body.email?.trim().toLowerCase() ?? "";
+  const result = await query<{ id: string; email: string; username: string; role: Role; banned: boolean; password_hash: string }>(
+    "SELECT id, email, username, role, banned, password_hash FROM users WHERE email = $1",
+    [email],
+  );
+  const row = result.rows[0];
+  if (!row || !(await verifyPassword(body.password ?? "", row.password_hash))) {
+    return reply.code(401).send({ error: "Email or password is incorrect" });
+  }
+  if (row.banned) return reply.code(403).send({ error: "This account is banned" });
+  const user = { id: row.id, email: row.email, username: row.username, role: row.role, banned: row.banned };
+  return { token: signToken(user), user: publicUser(user) };
+});
+
+app.post("/auth/reset-request", async (request) => {
+  const email = ((request.body as { email?: string }).email ?? "").trim().toLowerCase();
+  const found = await query<{ id: string }>("SELECT id FROM users WHERE email = $1", [email]);
+  if (found.rows[0]) {
+    const token = crypto.randomBytes(24).toString("hex");
+    await query(
+      "INSERT INTO password_resets (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour')",
+      [crypto.randomUUID(), found.rows[0].id, hashToken(token)],
+    );
+    request.log.info({ email }, "password reset requested");
+    if (process.env.NODE_ENV !== "production") {
+      return { ok: true, resetToken: token };
+    }
+  }
+  return { ok: true };
+});
+
+app.post("/auth/reset", async (request, reply) => {
+  const body = request.body as { token?: string; password?: string };
+  if (!body.token || !body.password || body.password.length < 8) {
+    return reply.code(400).send({ error: "A reset token and a new password are required" });
+  }
+  const found = await query<{ id: string; user_id: string }>(
+    "SELECT id, user_id FROM password_resets WHERE token_hash = $1 AND used = false AND expires_at > now()",
+    [hashToken(body.token)],
+  );
+  const row = found.rows[0];
+  if (!row) return reply.code(400).send({ error: "That reset link is invalid or expired" });
+  await query("UPDATE users SET password_hash = $1 WHERE id = $2", [await hashPassword(body.password), row.user_id]);
+  await query("UPDATE password_resets SET used = true WHERE id = $1", [row.id]);
+  return { ok: true };
+});
+
+app.delete("/auth/account", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  await query("DELETE FROM users WHERE id = $1", [user.id]);
+  return { ok: true };
+});
+
+app.get("/me", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const profile = await loadProfile(user.id);
+  const artist = await query("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
+  return {
+    user: publicUser(user),
+    profile,
+    artistId: artist.rows[0]?.id ?? null,
+  };
+});
+
+app.put("/profile", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const body = request.body as {
+    favoriteGenres?: string[];
+    favoriteArtistIds?: string[];
+    personalization?: boolean;
+    onboardingComplete?: boolean;
+    notificationsEnabled?: boolean;
+  };
+  await query(
+    `UPDATE profiles SET
+      favorite_genres = COALESCE($2, favorite_genres),
+      favorite_artist_ids = COALESCE($3, favorite_artist_ids),
+      personalization = COALESCE($4, personalization),
+      onboarding_complete = COALESCE($5, onboarding_complete),
+      notifications_enabled = COALESCE($6, notifications_enabled)
+     WHERE user_id = $1`,
+    [
+      user.id,
+      body.favoriteGenres ?? null,
+      body.favoriteArtistIds ?? null,
+      body.personalization ?? null,
+      body.onboardingComplete ?? null,
+      body.notificationsEnabled ?? null,
+    ],
+  );
+  return { profile: await loadProfile(user.id) };
+});
+
+app.get("/catalog", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  return loadCatalog(user.id);
+});
+
+app.get("/crate/today", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const crate = await ensureCrate(user.id);
+  return crate;
+});
+
+app.post("/crate/open", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const day = today();
+  await query("UPDATE daily_crates SET opened = true WHERE user_id = $1 AND day = $2", [user.id, day]);
+  return { ok: true };
+});
+
+app.post("/crate/dig", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const body = request.body as { trackId?: string; listenSeconds?: number };
+  if (!body.trackId) return reply.code(400).send({ error: "trackId required" });
+  return recordAction(user.id, body.trackId, "dig", body.listenSeconds ?? 0);
+});
+
+app.post("/crate/skip", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const body = request.body as { trackId?: string; listenSeconds?: number };
+  if (!body.trackId) return reply.code(400).send({ error: "trackId required" });
+  return recordAction(user.id, body.trackId, "skip", body.listenSeconds ?? 0);
+});
+
+app.post("/crate/undo", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const day = today();
+  const last = await query<{ id: string; track_id: string; action: string }>(
+    `SELECT id, track_id, action FROM crate_events
+     WHERE user_id = $1 AND day = $2 AND undone = false
+     ORDER BY created_at DESC LIMIT 1`,
+    [user.id, day],
+  );
+  const event = last.rows[0];
+  if (!event) return reply.code(400).send({ error: "Nothing to undo" });
+  await query("UPDATE crate_events SET undone = true WHERE id = $1", [event.id]);
+  const crate = await query<{ current_index: number }>(
+    "SELECT current_index FROM daily_crates WHERE user_id = $1 AND day = $2",
+    [user.id, day],
+  );
+  const index = Math.max(0, (crate.rows[0]?.current_index ?? 1) - 1);
+  await query(
+    "UPDATE daily_crates SET current_index = $3, recap_seen = false WHERE user_id = $1 AND day = $2",
+    [user.id, day, index],
+  );
+  if (event.action === "dig") {
+    await query("DELETE FROM saved_records WHERE user_id = $1 AND track_id = $2", [user.id, event.track_id]);
+  }
+  await query("DELETE FROM heard_tracks WHERE user_id = $1 AND track_id = $2", [user.id, event.track_id]);
+  return ensureCrate(user.id);
+});
+
+app.get("/crate/history", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const rows = await query<{ day: string; track_ids: string[] }>(
+    "SELECT day::text, track_ids FROM crate_history WHERE user_id = $1 ORDER BY day DESC",
+    [user.id],
+  );
+  return { history: rows.rows.map((row) => ({ dateKey: row.day, trackIDs: row.track_ids })) };
+});
+
+app.get("/dug", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const rows = await query<{ track_id: string; saved_at: Date; last_revisited_at: Date | null }>(
+    "SELECT track_id, saved_at, last_revisited_at FROM saved_records WHERE user_id = $1 ORDER BY saved_at DESC",
+    [user.id],
+  );
+  return {
+    saved: rows.rows.map((row) => ({
+      trackID: row.track_id,
+      savedAt: row.saved_at,
+      lastRevisitedAt: row.last_revisited_at,
+    })),
+  };
+});
+
+app.post("/dug/:trackId/revisit", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const trackId = (request.params as { trackId: string }).trackId;
+  await query(
+    "UPDATE saved_records SET last_revisited_at = now() WHERE user_id = $1 AND track_id = $2",
+    [user.id, trackId],
+  );
+  return { ok: true };
+});
+
+app.get("/follows", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const rows = await query<{ artist_id: string }>("SELECT artist_id FROM follows WHERE user_id = $1", [user.id]);
+  return { follows: rows.rows.map((row) => row.artist_id) };
+});
+
+app.post("/follows/:artistId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const artistId = (request.params as { artistId: string }).artistId;
+  await query(
+    "INSERT INTO follows (user_id, artist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [user.id, artistId],
+  );
+  return { ok: true };
+});
+
+app.delete("/follows/:artistId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  await query("DELETE FROM follows WHERE user_id = $1 AND artist_id = $2", [
+    user.id,
+    (request.params as { artistId: string }).artistId,
+  ]);
+  return { ok: true };
+});
+
+app.get("/blocks", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const rows = await query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [user.id]);
+  return { blocks: rows.rows.map((row) => row.artist_id) };
+});
+
+app.post("/blocks/:artistId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const artistId = (request.params as { artistId: string }).artistId;
+  await query("INSERT INTO blocks (user_id, artist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [user.id, artistId]);
+  await query("DELETE FROM follows WHERE user_id = $1 AND artist_id = $2", [user.id, artistId]);
+  return { ok: true };
+});
+
+app.delete("/blocks/:artistId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  await query("DELETE FROM blocks WHERE user_id = $1 AND artist_id = $2", [
+    user.id,
+    (request.params as { artistId: string }).artistId,
+  ]);
+  return { ok: true };
+});
+
+app.post("/reports", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const body = request.body as { kind?: string; targetId?: string; details?: string };
+  if (!body.kind || !body.targetId) return reply.code(400).send({ error: "kind and targetId required" });
+  const id = crypto.randomUUID();
+  await query(
+    "INSERT INTO reports (id, user_id, kind, target_id, details) VALUES ($1, $2, $3, $4, $5)",
+    [id, user.id, body.kind, body.targetId, body.details ?? ""],
+  );
+  return { id };
+});
+
+app.post("/listens", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const body = request.body as { trackId?: string; artistId?: string; activeSeconds?: number };
+  if (!body.trackId || !body.artistId) return reply.code(400).send({ error: "trackId and artistId required" });
+  await query(
+    "INSERT INTO listen_events (id, user_id, track_id, artist_id, active_seconds) VALUES ($1, $2, $3, $4, $5)",
+    [crypto.randomUUID(), user.id, body.trackId, body.artistId, body.activeSeconds ?? 0],
+  );
+  return { ok: true };
+});
+
+app.get("/artists/:id/stats", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const artistId = (request.params as { id: string }).id;
+  const follows = await query<{ count: string }>("SELECT count(*)::text AS count FROM follows WHERE artist_id = $1", [artistId]);
+  const tracks = await query<{ id: string; title: string }>(
+    "SELECT id, title FROM tracks WHERE artist_id = $1 AND status = 'approved'",
+    [artistId],
+  );
+  const stats = [];
+  for (const track of tracks.rows) {
+    const digs = await query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM crate_events WHERE track_id = $1 AND action = 'dig' AND undone = false",
+      [track.id],
+    );
+    const skips = await query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM crate_events WHERE track_id = $1 AND action = 'skip' AND undone = false",
+      [track.id],
+    );
+    const starts = await query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM listen_events WHERE track_id = $1",
+      [track.id],
+    );
+    stats.push({
+      trackID: track.id,
+      title: track.title,
+      digs: Number(digs.rows[0].count),
+      skips: Number(skips.rows[0].count),
+      starts: Number(starts.rows[0].count),
+    });
+  }
+  return { follows: Number(follows.rows[0].count), tracks: stats };
+});
+
+app.post("/artist/invite", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const code = ((request.body as { code?: string }).code ?? "").trim().toUpperCase();
+  const invite = await query<{ code: string; redeemed_by: string | null }>(
+    "SELECT code, redeemed_by FROM artist_invites WHERE code = $1",
+    [code],
+  );
+  if (!invite.rows[0] || invite.rows[0].redeemed_by) {
+    return reply.code(400).send({ error: "That invite is not valid" });
+  }
+  await query("UPDATE artist_invites SET redeemed_by = $1 WHERE code = $2", [user.id, code]);
+  await query("UPDATE users SET role = 'artist' WHERE id = $1 AND role = 'listener'", [user.id]);
+  const artistId = slug(user.username);
+  await query(
+    `INSERT INTO artists (id, name, city, bio, genres, weekly_listeners, verified, owner_user_id)
+     VALUES ($1, $2, '', '', '{}', 0, true, $3)
+     ON CONFLICT (id) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id`,
+    [artistId, user.username, user.id],
+  );
+  return { artistId, role: "artist" };
+});
+
+app.put("/artist/profile", async (request, reply) => {
+  const user = await requireRole(request, reply, ["artist", "admin"]);
+  if (!user) return;
+  const body = request.body as { bio?: string; name?: string; city?: string; genres?: string[] };
+  const artist = await query<{ id: string }>("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
+  if (!artist.rows[0]) return reply.code(404).send({ error: "Artist profile missing" });
+  await query(
+    `UPDATE artists SET
+      bio = COALESCE($2, bio),
+      name = COALESCE($3, name),
+      city = COALESCE($4, city),
+      genres = COALESCE($5, genres)
+     WHERE id = $1`,
+    [artist.rows[0].id, body.bio ?? null, body.name ?? null, body.city ?? null, body.genres ?? null],
+  );
+  return { ok: true };
+});
+
+app.post("/submissions", async (request, reply) => {
+  const user = await requireRole(request, reply, ["artist", "admin"]);
+  if (!user) return;
+  const artist = await query<{ id: string }>("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
+  if (!artist.rows[0] && user.role !== "admin") return reply.code(400).send({ error: "Artist profile missing" });
+  const parts = request.parts();
+  const fields: Record<string, string> = {};
+  let clip: { bytes: Buffer; type: string } | null = null;
+  let cover: { bytes: Buffer; type: string } | null = null;
+  let photo: { bytes: Buffer; type: string } | null = null;
+  for await (const part of parts) {
+    if (part.type === "file") {
+      const bytes = await part.toBuffer();
+      if (part.fieldname === "clip") clip = { bytes, type: part.mimetype || "audio/mp4" };
+      if (part.fieldname === "cover") cover = { bytes, type: part.mimetype || "image/jpeg" };
+      if (part.fieldname === "profilePhoto") photo = { bytes, type: part.mimetype || "image/jpeg" };
+    } else {
+      fields[part.fieldname] = String(part.value ?? "");
+    }
+  }
+  if (!clip) return reply.code(400).send({ error: "A 30-second clip is required" });
+  if (fields.rightsAttested !== "true") return reply.code(400).send({ error: "Rights attestation is required" });
+  const id = crypto.randomUUID();
+  const clipKey = `clips/${id}.m4a`;
+  await media.put(clipKey, clip.bytes, clip.type);
+  let coverKey: string | null = null;
+  let photoKey: string | null = null;
+  if (cover) {
+    coverKey = `covers/${id}.jpg`;
+    await media.put(coverKey, cover.bytes, cover.type);
+  }
+  if (photo) {
+    photoKey = `profiles/${artist.rows[0]?.id ?? user.id}.jpg`;
+    await media.put(photoKey, photo.bytes, photo.type);
+    if (artist.rows[0]) {
+      await query("UPDATE artists SET artwork_key = $2, bio = COALESCE(NULLIF($3, ''), bio) WHERE id = $1", [
+        artist.rows[0].id,
+        photoKey,
+        fields.bio ?? "",
+      ]);
+    }
+  } else if (fields.bio && artist.rows[0]) {
+    await query("UPDATE artists SET bio = $2 WHERE id = $1", [artist.rows[0].id, fields.bio]);
+  }
+  await query(
+    `INSERT INTO submissions (
+      id, artist_user_id, artist_id, title, primary_genre, secondary_genre, descriptors, explicit, unreleased,
+      planned_release_date, bio, rights_attested, contributors, sample_disclosure, clip_key, cover_key,
+      profile_photo_key, excerpt_start_seconds, status
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$14,$15,$16,$17,'pending')`,
+    [
+      id,
+      user.id,
+      artist.rows[0]?.id ?? fields.artistId,
+      fields.title ?? "Untitled",
+      fields.primaryGenre ?? "rap",
+      fields.secondaryGenre || null,
+      (fields.descriptors ?? "").split(",").map((item) => item.trim()).filter(Boolean),
+      fields.explicit === "true",
+      fields.unreleased !== "false",
+      fields.plannedReleaseDate || null,
+      fields.bio ?? "",
+      fields.contributors ?? "",
+      fields.sampleDisclosure ?? "",
+      clipKey,
+      coverKey,
+      photoKey,
+      Number(fields.excerptStartSeconds ?? 0),
+    ],
+  );
+  return { id, status: "pending" };
+});
+
+app.get("/submissions", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const rows = user.role === "admin" || user.role === "reviewer"
+    ? await query("SELECT * FROM submissions ORDER BY created_at DESC")
+    : await query("SELECT * FROM submissions WHERE artist_user_id = $1 ORDER BY created_at DESC", [user.id]);
+  return { submissions: rows.rows.map(mapSubmission) };
+});
+
+app.post("/submissions/:id/withdraw", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const id = (request.params as { id: string }).id;
+  const found = await query<{ artist_user_id: string }>("SELECT artist_user_id FROM submissions WHERE id = $1", [id]);
+  if (!found.rows[0] || (found.rows[0].artist_user_id !== user.id && user.role !== "admin")) {
+    return reply.code(404).send({ error: "Submission not found" });
+  }
+  await query("UPDATE submissions SET status = 'withdrawn' WHERE id = $1", [id]);
+  await query("UPDATE tracks SET status = 'withdrawn' WHERE id = $1", [id]);
+  return { ok: true };
+});
+
+app.get("/media/:key", async (request, reply) => {
+  const raw = decodeURIComponent((request.params as { key: string }).key);
+  const querystring = request.query as { expires?: string; sig?: string };
+  if (!querystring.expires || !querystring.sig || !verifyMediaSignature(raw, querystring.expires, querystring.sig)) {
+    return reply.code(403).send({ error: "Signed URL expired or invalid" });
+  }
+  const stored = await media.get(raw);
+  if (!stored) return reply.code(404).send({ error: "Not found" });
+  return reply.type(stored.contentType).send(stored.bytes);
+});
+
+app.get("/admin/dashboard", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const signups = await query<{ count: string }>("SELECT count(*)::text AS count FROM users WHERE demo = false");
+  const diggers = await query<{ count: string }>(
+    "SELECT count(DISTINCT user_id)::text AS count FROM dig_days WHERE day = CURRENT_DATE",
+  );
+  const digs = await query<{ count: string }>(
+    "SELECT count(*)::text AS count FROM crate_events WHERE action = 'dig' AND undone = false",
+  );
+  const follows = await query<{ count: string }>("SELECT count(*)::text AS count FROM follows");
+  const revisits = await query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM saved_records
+     WHERE last_revisited_at IS NOT NULL AND last_revisited_at > saved_at
+       AND last_revisited_at <= saved_at + interval '7 days'`,
+  );
+  return {
+    signups: Number(signups.rows[0].count),
+    dailyActiveDiggers: Number(diggers.rows[0].count),
+    digs: Number(digs.rows[0].count),
+    follows: Number(follows.rows[0].count),
+    revisits7d: Number(revisits.rows[0].count),
+  };
+});
+
+app.get("/admin/users", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const q = ((request.query as { q?: string }).q ?? "").trim();
+  const rows = q
+    ? await query(
+        `SELECT id, email, username, role, banned, demo, created_at FROM users
+         WHERE email ILIKE $1 OR username ILIKE $1 ORDER BY created_at DESC LIMIT 50`,
+        [`%${q}%`],
+      )
+    : await query("SELECT id, email, username, role, banned, demo, created_at FROM users ORDER BY created_at DESC LIMIT 50");
+  return { users: rows.rows };
+});
+
+app.post("/admin/users/:id/ban", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const banned = Boolean((request.body as { banned?: boolean }).banned);
+  await query("UPDATE users SET banned = $2 WHERE id = $1", [(request.params as { id: string }).id, banned]);
+  return { ok: true };
+});
+
+app.post("/admin/users/:id/role", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const role = (request.body as { role?: Role }).role;
+  if (!role || !["listener", "artist", "reviewer", "admin"].includes(role)) {
+    return reply.code(400).send({ error: "Invalid role" });
+  }
+  const id = (request.params as { id: string }).id;
+  await query("UPDATE users SET role = $2 WHERE id = $1", [id, role]);
+  if (role === "artist") {
+    const target = await query<{ username: string }>("SELECT username FROM users WHERE id = $1", [id]);
+    const artistId = slug(target.rows[0]?.username ?? id);
+    await query(
+      `INSERT INTO artists (id, name, city, bio, genres, weekly_listeners, verified, owner_user_id)
+       VALUES ($1, $2, '', '', '{}', 0, true, $3)
+       ON CONFLICT (id) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id`,
+      [artistId, target.rows[0]?.username ?? artistId, id],
+    );
+  }
+  return { ok: true };
+});
+
+app.post("/admin/invites", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const code = `UNDUG-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  await query("INSERT INTO artist_invites (code, created_by) VALUES ($1, $2)", [code, user.id]);
+  return { code };
+});
+
+app.get("/admin/submissions", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  const rows = await query("SELECT * FROM submissions WHERE status = 'pending' ORDER BY created_at ASC");
+  return {
+    submissions: rows.rows.map((row) => ({
+      ...mapSubmission(row),
+      clipURL: signMediaURL(row.clip_key),
+      coverURL: row.cover_key ? signMediaURL(row.cover_key) : null,
+    })),
+  };
+});
+
+app.post("/admin/submissions/:id/approve", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  const id = (request.params as { id: string }).id;
+  const found = await query("SELECT * FROM submissions WHERE id = $1", [id]);
+  const row = found.rows[0];
+  if (!row) return reply.code(404).send({ error: "Not found" });
+  await query("UPDATE submissions SET status = 'approved', reviewer_note = $2 WHERE id = $1", [
+    id,
+    (request.body as { note?: string }).note ?? null,
+  ]);
+  await query(
+    `INSERT INTO tracks (
+      id, artist_id, title, primary_genre, secondary_genre, descriptors, explicit, unreleased,
+      planned_release_date, clip_key, duration_seconds, status, territories, cover_key, excerpt_start_seconds, demo
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,30,'approved','{US,CA,GB,AU}',$11,$12,false)
+    ON CONFLICT (id) DO UPDATE SET status = 'approved', title = EXCLUDED.title`,
+    [
+      id,
+      row.artist_id,
+      row.title,
+      row.primary_genre,
+      row.secondary_genre,
+      row.descriptors,
+      row.explicit,
+      row.unreleased,
+      row.planned_release_date,
+      row.clip_key,
+      row.cover_key,
+      row.excerpt_start_seconds,
+    ],
+  );
+  return { ok: true };
+});
+
+app.post("/admin/submissions/:id/reject", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  const note = (request.body as { reason?: string }).reason ?? "";
+  if (!note.trim()) return reply.code(400).send({ error: "A reason is required" });
+  await query("UPDATE submissions SET status = 'rejected', reviewer_note = $2 WHERE id = $1", [
+    (request.params as { id: string }).id,
+    note,
+  ]);
+  return { ok: true };
+});
+
+app.get("/admin/reports", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  const rows = await query("SELECT * FROM reports ORDER BY created_at DESC");
+  return { reports: rows.rows };
+});
+
+app.post("/admin/reports/:id/resolve", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  await query("UPDATE reports SET resolved = true WHERE id = $1", [(request.params as { id: string }).id]);
+  return { ok: true };
+});
+
+app.post("/admin/tracks/:id/takedown", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  await query("UPDATE tracks SET status = 'takenDown' WHERE id = $1", [(request.params as { id: string }).id]);
+  return { ok: true };
+});
+
+app.get("/admin/artists", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const rows = await query("SELECT id, name, city, bio, genres, weekly_listeners, verified, demo FROM artists ORDER BY name");
+  return { artists: rows.rows };
+});
+
+app.get("/admin/tracks", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin"]);
+  if (!user) return;
+  const rows = await query(
+    "SELECT id, artist_id, title, primary_genre, status, demo, planned_release_date FROM tracks ORDER BY created_at DESC",
+  );
+  return { tracks: rows.rows };
+});
+
+app.get("/legal/privacy", async (_request, reply) => {
+  return reply.type("text/markdown").send(privacyPolicy);
+});
+
+app.get("/legal/terms", async (_request, reply) => {
+  return reply.type("text/markdown").send(termsOfUse);
+});
+
+function publicUser(user: AuthUser) {
+  return { id: user.id, email: user.email, username: user.username, role: user.role };
+}
+
+async function loadProfile(userId: string) {
+  const result = await query<{
+    favorite_genres: string[];
+    favorite_artist_ids: string[];
+    personalization: boolean;
+    onboarding_complete: boolean;
+    notifications_enabled: boolean;
+  }>("SELECT * FROM profiles WHERE user_id = $1", [userId]);
+  const row = result.rows[0];
+  return {
+    favoriteGenres: row?.favorite_genres ?? [],
+    favoriteArtistIds: row?.favorite_artist_ids ?? [],
+    personalization: row?.personalization ?? true,
+    onboardingComplete: row?.onboarding_complete ?? false,
+    notificationsEnabled: row?.notifications_enabled ?? false,
+  };
+}
+
+async function loadCatalog(userId: string) {
+  const blocked = await query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [userId]);
+  const blockedIDs = new Set(blocked.rows.map((row) => row.artist_id));
+  const artists = await query("SELECT * FROM artists ORDER BY name");
+  const tracks = await query("SELECT * FROM tracks WHERE status = 'approved' ORDER BY title");
+  return {
+    artists: artists.rows
+      .filter((row) => !blockedIDs.has(row.id))
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        city: row.city,
+        bio: row.bio,
+        genres: row.genres,
+        weeklyListeners: row.weekly_listeners,
+        verified: row.verified,
+        artwork: row.artwork_key ?? "",
+        artworkURL: row.artwork_key ? signMediaURL(row.artwork_key) : null,
+        demo: row.demo,
+      })),
+    tracks: tracks.rows
+      .filter((row) => !blockedIDs.has(row.artist_id))
+      .map((row) => ({
+        id: row.id,
+        artistId: row.artist_id,
+        title: row.title,
+        primaryGenre: row.primary_genre,
+        secondaryGenre: row.secondary_genre,
+        descriptors: row.descriptors,
+        explicit: row.explicit,
+        unreleased: row.unreleased,
+        plannedReleaseDate: row.planned_release_date,
+        releaseURL: row.release_url,
+        clip: row.clip_key,
+        clipURL: signMediaURL(row.clip_key),
+        durationSeconds: row.duration_seconds,
+        status: row.status,
+        territories: row.territories,
+        coverArt: row.cover_key,
+        coverURL: row.cover_key ? signMediaURL(row.cover_key) : null,
+        excerptStartSeconds: row.excerpt_start_seconds,
+        demo: row.demo,
+      })),
+  };
+}
+
+async function ensureCrate(userId: string) {
+  const day = today();
+  const existing = await query<{ track_ids: string[]; current_index: number; recap_seen: boolean; opened: boolean }>(
+    "SELECT track_ids, current_index, recap_seen, opened FROM daily_crates WHERE user_id = $1 AND day = $2",
+    [userId, day],
+  );
+  if (existing.rows[0]) {
+    return {
+      dateKey: day,
+      trackIDs: existing.rows[0].track_ids,
+      currentIndex: existing.rows[0].current_index,
+      recapSeen: existing.rows[0].recap_seen,
+      opened: existing.rows[0].opened,
+    };
+  }
+  const profile = await loadProfile(userId);
+  const artists = await query<{ id: string; weekly_listeners: number }>("SELECT id, weekly_listeners FROM artists");
+  const tracks = await query<{
+    id: string;
+    artist_id: string;
+    primary_genre: string;
+    secondary_genre: string | null;
+    descriptors: string[];
+    status: string;
+  }>("SELECT id, artist_id, primary_genre, secondary_genre, descriptors, status FROM tracks");
+  const saved = await query<{ track_id: string }>("SELECT track_id FROM saved_records WHERE user_id = $1", [userId]);
+  const follows = await query<{ artist_id: string }>("SELECT artist_id FROM follows WHERE user_id = $1", [userId]);
+  const blocks = await query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [userId]);
+  const skips = await query<{ genre: string; count: number }>("SELECT genre, count FROM skip_counts WHERE user_id = $1", [userId]);
+  const heard = await query<{ track_id: string; heard_at: Date }>("SELECT track_id, heard_at FROM heard_tracks WHERE user_id = $1", [userId]);
+  const rankArtists: RankArtist[] = artists.rows.map((row) => ({ id: row.id, weeklyListeners: row.weekly_listeners }));
+  const rankTracks: RankTrack[] = tracks.rows.map((row) => ({
+    id: row.id,
+    artistId: row.artist_id,
+    primaryGenre: row.primary_genre,
+    secondaryGenre: row.secondary_genre,
+    descriptors: row.descriptors,
+    status: row.status,
+  }));
+  const available = rankTracks.filter((track) => track.status === "approved");
+  const count = dailyCount(new Set(available.map((track) => track.artistId)).size);
+  const picks = buildCrate({
+    artists: rankArtists,
+    tracks: rankTracks,
+    favoriteGenres: profile.favoriteGenres,
+    favoriteArtistIDs: profile.favoriteArtistIds,
+    savedTrackIDs: saved.rows.map((row) => row.track_id),
+    follows: new Set(follows.rows.map((row) => row.artist_id)),
+    blocked: new Set(blocks.rows.map((row) => row.artist_id)),
+    skipCounts: Object.fromEntries(skips.rows.map((row) => [row.genre, row.count])),
+    heard: Object.fromEntries(heard.rows.map((row) => [row.track_id, row.heard_at])),
+    personalization: profile.personalization,
+    excludedTrackIDs: new Set(),
+    excludedArtistIDs: new Set(),
+    count,
+    now: new Date(),
+    dayKey: day,
+  });
+  const ids = picks.map((track) => track.id);
+  await query(
+    "INSERT INTO daily_crates (user_id, day, track_ids) VALUES ($1, $2, $3)",
+    [userId, day, ids],
+  );
+  await query(
+    "INSERT INTO crate_history (user_id, day, track_ids) VALUES ($1, $2, $3) ON CONFLICT (user_id, day) DO UPDATE SET track_ids = EXCLUDED.track_ids",
+    [userId, day, ids],
+  );
+  return { dateKey: day, trackIDs: ids, currentIndex: 0, recapSeen: false, opened: false };
+}
+
+async function recordAction(userId: string, trackId: string, action: "dig" | "skip", listenSeconds: number) {
+  const day = today();
+  const crate = await ensureCrate(userId);
+  await query(
+    "INSERT INTO crate_events (id, user_id, track_id, day, action, listen_seconds) VALUES ($1, $2, $3, $4, $5, $6)",
+    [crypto.randomUUID(), userId, trackId, day, action, listenSeconds],
+  );
+  await query(
+    "INSERT INTO heard_tracks (user_id, track_id, heard_at) VALUES ($1, $2, now()) ON CONFLICT (user_id, track_id) DO UPDATE SET heard_at = now()",
+    [userId, trackId],
+  );
+  await query("INSERT INTO dig_days (user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, day]);
+  if (action === "dig") {
+    await query(
+      "INSERT INTO saved_records (user_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      [userId, trackId],
+    );
+  } else {
+    const track = await query<{ primary_genre: string }>("SELECT primary_genre FROM tracks WHERE id = $1", [trackId]);
+    if (track.rows[0]) {
+      await query(
+        `INSERT INTO skip_counts (user_id, genre, count) VALUES ($1, $2, 1)
+         ON CONFLICT (user_id, genre) DO UPDATE SET count = skip_counts.count + 1`,
+        [userId, track.rows[0].primary_genre],
+      );
+    }
+  }
+  const next = crate.currentIndex + 1;
+  const recap = next >= crate.trackIDs.length;
+  await query(
+    "UPDATE daily_crates SET current_index = $3, recap_seen = $4 WHERE user_id = $1 AND day = $2",
+    [userId, day, next, recap],
+  );
+  return ensureCrate(userId);
+}
+
+function mapSubmission(row: Record<string, unknown>) {
+  return {
+    id: row.id,
+    artistID: row.artist_id,
+    title: row.title,
+    primaryGenre: row.primary_genre,
+    secondaryGenre: row.secondary_genre,
+    descriptors: row.descriptors,
+    explicit: row.explicit,
+    unreleased: row.unreleased,
+    plannedReleaseDate: row.planned_release_date,
+    bio: row.bio,
+    rightsAttested: row.rights_attested,
+    contributors: row.contributors,
+    sampleDisclosure: row.sample_disclosure,
+    clipFileName: row.clip_key,
+    artworkFileName: row.cover_key ?? "",
+    profilePhotoFileName: row.profile_photo_key ?? "",
+    excerptStartSeconds: row.excerpt_start_seconds,
+    status: row.status,
+    reviewerNote: row.reviewer_note,
+    createdAt: row.created_at,
+  };
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function slug(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || crypto.randomUUID();
+}
+
+const privacyPolicy = `# DRAFT Privacy Policy
+
+This draft is for lawyer review and is not a final policy.
+
+undug is an 18+ music discovery app. We collect the email, username, and password you use to create an account, your taste choices, follows, digs, skips, and listening events such as clip starts and active play time. We store this in PostgreSQL hosted on Render so the daily crate, Dug library, and moderation can work.
+
+We do not sell personal data. We use the data to run the service, keep accounts secure, moderate user-submitted music, and understand whether people return to dig.
+
+Artists may upload a 30-second clip, cover art, profile photo, and bio. Full songs are not uploaded. You can delete your account in the app. Deletion removes your account and associated listening records from our database.
+
+Contact: legal@undug.app
+`;
+
+const termsOfUse = `# DRAFT Terms of Use
+
+This draft is for lawyer review and is not a final policy.
+
+undug is for people 18 or older. By creating an account you confirm your age and agree to these terms and the privacy policy.
+
+You may dig, skip, follow, and save tracks. Artists may submit clips only if they attest that they hold the rights to the recording, artwork, and metadata. We may remove content after a report, a rights complaint, or a DMCA-style takedown request.
+
+You can report or block an artist. Do not upload unlawful, infringing, or intimate imagery.
+
+Contact: legal@undug.app
+`;
+
+await app.listen({ port, host: "0.0.0.0" });

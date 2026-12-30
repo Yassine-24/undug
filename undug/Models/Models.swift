@@ -33,22 +33,12 @@ enum Genre: String, Codable, CaseIterable, Identifiable, Hashable {
 }
 
 enum AgeBand: String, Codable, CaseIterable, Identifiable {
-    case under16
-    case teen
     case adult
 
     var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .under16: return "Under 16"
-        case .teen: return "16 or 17"
-        case .adult: return "18 or older"
-        }
-    }
-
-    var canListen: Bool { self != .under16 }
-    var canUpload: Bool { self == .adult }
+    var title: String { "18 or older" }
+    var canListen: Bool { true }
+    var canUpload: Bool { true }
 }
 
 enum TrackStatus: String, Codable {
@@ -229,35 +219,38 @@ struct ListenerProfile: Codable, Equatable {
     var artistInviteUnlocked: Bool
     var reviewerUnlocked: Bool
     var artistIdentityID: String?
+    var email: String?
+    var username: String?
+    var role: String?
 
     static let empty = ListenerProfile(
         ageBand: nil,
         favoriteGenres: [],
         favoriteArtistIDs: [],
-        behavioralPersonalizationEnabled: false,
+        behavioralPersonalizationEnabled: true,
         onboardingComplete: false,
         artistInviteUnlocked: false,
         reviewerUnlocked: false,
-        artistIdentityID: nil
+        artistIdentityID: nil,
+        email: nil,
+        username: nil,
+        role: nil
     )
 
     var canUseBehavioralSignals: Bool {
-        guard let ageBand else { return false }
-        if ageBand == .teen { return behavioralPersonalizationEnabled }
-        if ageBand == .adult { return behavioralPersonalizationEnabled }
-        return false
+        behavioralPersonalizationEnabled
     }
 }
 
 struct DailySet: Codable, Equatable {
     var dateKey: String
     var trackIDs: [String]
-    var extraTrackIDs: [String]
+    var extraTrackIDs: [String] = []
     var currentIndex: Int
-    var showingExtras: Bool
+    var showingExtras: Bool = false
     var recapSeen: Bool
 
-    var activeIDs: [String] { showingExtras ? extraTrackIDs : trackIDs }
+    var activeIDs: [String] { trackIDs }
 }
 
 struct CrateHistoryEntry: Codable, Equatable, Identifiable, Hashable {
@@ -281,7 +274,7 @@ struct ArtistTrackStats: Equatable {
     }
 }
 
-struct CrateAction: Equatable {
+struct CrateAction: Codable, Equatable {
     var trackID: String
     var index: Int
     var showingExtras: Bool

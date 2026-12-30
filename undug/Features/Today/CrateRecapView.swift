@@ -28,22 +28,6 @@ struct CrateRecapView: View {
                 recapSection(title: "Dug", decisions: model.recapDecisions(dug: true), dugSection: true)
                 recapSection(title: "Skipped", decisions: model.recapDecisions(dug: false), dugSection: false)
 
-                if model.dailySet?.extraTrackIDs.isEmpty != false {
-                    Button {
-                        model.requestMorePicks()
-                    } label: {
-                        Text("Dig deeper")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .foregroundStyle(Palette.charcoal)
-                            .background(Palette.ivory)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("morePicks")
-                }
-
                 Text("New crate drops tomorrow")
                     .font(.subheadline)
                     .foregroundStyle(Palette.ivoryMuted)
@@ -98,7 +82,7 @@ struct CrateRecapView: View {
                         .foregroundStyle(Palette.charcoal)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Palette.chartreuse)
+                        .background(Palette.sage)
                         .clipShape(Capsule())
                         .accessibilityLabel("Barely heard")
                 }
@@ -127,7 +111,7 @@ struct CrateRecapView: View {
                 .foregroundStyle(Palette.charcoal)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Palette.chartreuse)
+                .background(Palette.warmHighlight)
                 .clipShape(Capsule())
                 .accessibilityLabel("Dig \(track.title)")
             }

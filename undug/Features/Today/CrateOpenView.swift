@@ -28,10 +28,10 @@ struct CrateOpenView: View {
 
             VStack(spacing: 6) {
                 Spacer()
-                Text("Dig deeper")
+                Text("Today’s crate")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Palette.ivory)
-                Text("Tap to dig")
+                Text("Tap to open")
                     .font(.subheadline)
                     .foregroundStyle(Palette.ivoryMuted)
             }
@@ -102,10 +102,7 @@ struct RecordCrateBack: View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(Color(red: 0.14, green: 0.10, blue: 0.08))
             .frame(width: 300, height: 176)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.black.opacity(0.35), lineWidth: 1)
-            )
+            .glassRim(in: RoundedRectangle(cornerRadius: 16, style: .continuous), glow: 0.55)
             .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
     }
 }
@@ -190,17 +187,7 @@ struct RecordCrateFace: View {
         }
         .frame(width: 300, height: 174)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [Palette.ivory.opacity(0.22), Color.black.opacity(0.35)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1.5
-                )
-        )
+        .glassRim(in: RoundedRectangle(cornerRadius: 14, style: .continuous), glow: 0.62)
         .overlay { WoodGrain().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     }
 

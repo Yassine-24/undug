@@ -15,14 +15,17 @@ struct ArtistStudioView: View {
     @State private var hasReleaseDate = false
     @State private var releaseDate = Date()
     @State private var coverItem: PhotosPickerItem?
+    @State private var profileItem: PhotosPickerItem?
     @State private var contributors = ""
     @State private var samples = "None"
     @State private var rights = false
-    @State private var clipName = "vela-room-small-room.m4a"
+    @State private var clipName = ""
+    @State private var croppedClipURL: URL?
     @State private var artworkName = ""
     @State private var profilePhotoName = ""
     @State private var excerptStart = 0.0
-    @State private var previewPlayerNote = "Choose the catchiest part. The clip starts here."
+    @State private var showFilePicker = false
+    @State private var cropSource: URL?
     @State private var releaseTrackID = ""
     @State private var releaseURL = ""
     @State private var message: String?
@@ -36,14 +39,17 @@ struct ArtistStudioView: View {
     var body: some View {
         Form {
             Section("Profile") {
-                Text("Invited artist studio. Sample identity: Vela Room.")
                 TextField("Short bio", text: $bio, axis: .vertical)
-                Picker("Profile photo", selection: $profilePhotoName) {
-                    Text("None").tag("")
-                    Text("Mira Vale photo").tag("mira-vale-profile.jpg")
-                    Text("Lumen Grey photo").tag("lumen-grey-profile.jpg")
-                    Text("Copper Hour photo").tag("copper-hour-profile.jpg")
+                Button("Save bio") {
+                    Task {
+                        try? await APIClient.shared.updateArtistProfile(bio: bio)
+                        message = "Bio saved."
+                    }
                 }
+                PhotosPicker(selection: $profileItem, matching: .images) {
+                    Label(profilePhotoName.isEmpty ? "Choose profile photo" : "Replace profile photo", systemImage: "person.crop.square")
+                }
+                .accessibilityIdentifier("uploadProfilePhoto")
                 Text("Optional. Used on the sleeve when a track has no cover.")
                     .font(.footnote)
             }
@@ -93,23 +99,17 @@ struct ArtistStudioView: View {
                     .font(.footnote)
             }
 
-            Section("Excerpt") {
-                Text("Pilot clips are about 30 seconds. Sample data uses generated placeholder audio, never streaming-service files.")
+            Section("Clip") {
+                Text("Pick a full song from Files, then crop a 30-second clip. Only the clip is uploaded.")
                     .font(.footnote)
-                Picker("Placeholder clip", selection: $clipName) {
-                    Text("Small Room").tag("vela-room-small-room.m4a")
-                    Text("First Crowd").tag("vela-room-first-crowd.m4a")
-                    Text("Porch Light Cipher").tag("mira-vale-porch-light-cipher.m4a")
+                Button(croppedClipURL == nil ? "Choose song from Files" : "Choose a different song") {
+                    showFilePicker = true
                 }
-                Text(previewPlayerNote)
-                    .font(.footnote)
-                Slider(value: $excerptStart, in: 0...18, step: 0.5)
-                    .accessibilityLabel("Excerpt start")
-                    .accessibilityValue("\(Int(excerptStart)) seconds")
-                Text("Starts at \(excerptStart, specifier: "%.1f")s")
-                    .font(.footnote)
-                Button("Preview from this point") {
-                    previewClip()
+                .accessibilityIdentifier("chooseSongFile")
+                if croppedClipURL != nil {
+                    Text("30-second clip ready.")
+                        .font(.footnote)
+                    Button("Preview clip") { previewClip() }
                 }
             }
 
@@ -234,6 +234,28 @@ struct ArtistStudioView: View {
         .onChange(of: coverItem) { _, item in
             Task { await importCover(item) }
         }
+        .onChange(of: profileItem) { _, item in
+            Task { await importProfile(item) }
+        }
+        .sheet(isPresented: $showFilePicker) {
+            SongFilePicker { url in
+                cropSource = url
+                showFilePicker = false
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { cropSource != nil },
+            set: { if !$0 { cropSource = nil } }
+        )) {
+            if let cropSource {
+                ClipCropView(sourceURL: cropSource) { url, start in
+                    croppedClipURL = url
+                    clipName = url.lastPathComponent
+                    excerptStart = start
+                    self.cropSource = nil
+                }
+            }
+        }
     }
 
     private func importCover(_ item: PhotosPickerItem?) async {
@@ -292,40 +314,72 @@ struct ArtistStudioView: View {
     }
 
     private var canSubmit: Bool {
-        rights && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !contributors.isEmpty
+        rights && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !contributors.isEmpty && croppedClipURL != nil
     }
 
     private func submit() {
-        let submission = Submission(
-            id: "sub-\(UUID().uuidString.prefix(8))",
-            artistID: model.profile.artistIdentityID ?? "vela-room",
-            title: title,
-            primaryGenre: primary,
-            secondaryGenre: secondary,
-            descriptors: Array(descriptors),
-            explicit: explicit,
-            unreleased: !hasReleaseDate || releaseDate > Date(),
-            plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
-            bio: bio,
-            rightsAttested: rights,
-            contributors: contributors,
-            sampleDisclosure: samples,
-            clipFileName: clipName,
-            artworkFileName: artworkName,
-            profilePhotoFileName: profilePhotoName,
-            excerptStartSeconds: excerptStart,
-            status: .pending,
-            reviewerNote: nil,
-            createdAt: Date()
-        )
-        model.submitClip(submission)
-        message = "Submitted. A reviewer must approve it before listeners hear it."
-        title = ""
-        rights = false
-        excerptStart = 0
+        guard let croppedClipURL, let clipData = try? Data(contentsOf: croppedClipURL) else {
+            message = "Crop a 30-second clip before submitting."
+            return
+        }
+        let coverData = artworkName.isEmpty ? nil : try? Data(contentsOf: MediaLibrary.documentsDirectory().appendingPathComponent(artworkName))
+        let photoData = profilePhotoName.isEmpty ? nil : try? Data(contentsOf: MediaLibrary.documentsDirectory().appendingPathComponent(profilePhotoName))
+        Task {
+            do {
+                try await APIClient.shared.updateArtistProfile(bio: bio)
+                try await APIClient.shared.submitClip(
+                    fields: [
+                        "title": title,
+                        "primaryGenre": primary.rawValue,
+                        "secondaryGenre": secondary?.rawValue ?? "",
+                        "descriptors": descriptors.joined(separator: ","),
+                        "explicit": explicit ? "true" : "false",
+                        "unreleased": (!hasReleaseDate || releaseDate > Date()) ? "true" : "false",
+                        "plannedReleaseDate": hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : "",
+                        "bio": bio,
+                        "rightsAttested": "true",
+                        "contributors": contributors,
+                        "sampleDisclosure": samples,
+                        "excerptStartSeconds": "0"
+                    ],
+                    clip: clipData,
+                    cover: coverData,
+                    profilePhoto: photoData
+                )
+                message = "Submitted. A reviewer must approve it before listeners hear it."
+                title = ""
+                rights = false
+            } catch {
+                let submission = Submission(
+                    id: "sub-\(UUID().uuidString.prefix(8))",
+                    artistID: model.profile.artistIdentityID ?? "vela-room",
+                    title: title,
+                    primaryGenre: primary,
+                    secondaryGenre: secondary,
+                    descriptors: Array(descriptors),
+                    explicit: explicit,
+                    unreleased: !hasReleaseDate || releaseDate > Date(),
+                    plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
+                    bio: bio,
+                    rightsAttested: rights,
+                    contributors: contributors,
+                    sampleDisclosure: samples,
+                    clipFileName: clipName,
+                    artworkFileName: artworkName,
+                    profilePhotoFileName: profilePhotoName,
+                    excerptStartSeconds: 0,
+                    status: .pending,
+                    reviewerNote: nil,
+                    createdAt: Date()
+                )
+                model.submitClip(submission)
+                message = "Submitted locally. A reviewer must approve it before listeners hear it."
+            }
+        }
     }
 
     private func previewClip() {
+        guard let croppedClipURL else { return }
         let track = Track(
             id: "studio-preview",
             artistId: model.profile.artistIdentityID ?? "vela-room",
@@ -337,12 +391,27 @@ struct ArtistStudioView: View {
             unreleased: unreleased,
             plannedReleaseDate: hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : nil,
             releaseURL: nil,
-            clip: clipName,
+            clip: croppedClipURL.lastPathComponent,
             durationSeconds: 30,
             status: .approved,
             territories: ["US"],
-            excerptStartSeconds: excerptStart
+            excerptStartSeconds: 0
         )
         model.play(track)
+    }
+
+    private func importProfile(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data),
+              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
+        let name = "profile-\(UUID().uuidString).jpg"
+        let url = MediaLibrary.documentsDirectory().appendingPathComponent(name)
+        do {
+            try jpeg.write(to: url, options: .atomic)
+            profilePhotoName = name
+        } catch {
+            message = "That profile photo could not be saved."
+        }
     }
 }

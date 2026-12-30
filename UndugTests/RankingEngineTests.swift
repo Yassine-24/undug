@@ -62,15 +62,14 @@ final class RankingEngineTests: XCTestCase {
         XCTAssertEqual(picks.map(\.id), again.map(\.id), "The same day's crate should stay stable")
     }
 
-    func testTeenPersonalizationOffIgnoresSaves() {
-        var teen = ListenerProfile.empty
-        teen.ageBand = .teen
-        teen.behavioralPersonalizationEnabled = false
-        XCTAssertFalse(teen.canUseBehavioralSignals)
+    func testPersonalizationFollowsTheListenerToggle() {
+        var profile = ListenerProfile.empty
+        profile.ageBand = .adult
+        profile.behavioralPersonalizationEnabled = false
+        XCTAssertFalse(profile.canUseBehavioralSignals)
 
-        var optedIn = teen
-        optedIn.behavioralPersonalizationEnabled = true
-        XCTAssertTrue(optedIn.canUseBehavioralSignals)
+        profile.behavioralPersonalizationEnabled = true
+        XCTAssertTrue(profile.canUseBehavioralSignals)
     }
 
     private func track(id: String, artist: String, genre: String) -> Track {

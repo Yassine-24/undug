@@ -119,7 +119,7 @@ struct DugView: View {
                         .foregroundStyle(Palette.charcoal)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Palette.chartreuse)
+                        .background(Palette.warmHighlight)
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -142,7 +142,7 @@ struct DugView: View {
                         .foregroundStyle(Palette.charcoal)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Palette.chartreuse)
+                        .background(Palette.warmHighlight)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -182,7 +182,7 @@ struct DugView: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Palette.charcoal.ignoresSafeArea())
+        .background { UndugBackground() }
         .sheet(item: $selectedArtist) { artist in
             NavigationStack { ArtistProfileView(artist: artist) }
         }
@@ -271,7 +271,7 @@ struct DugView: View {
                         .clipShape(Circle())
                     if model.artistHasNewTrack(artist) {
                         Circle()
-                            .fill(Palette.chartreuse)
+                            .fill(Palette.warmHighlight)
                             .frame(width: 12, height: 12)
                             .overlay(Circle().stroke(Palette.charcoal, lineWidth: 2))
                             .offset(x: 2, y: -2)
@@ -307,7 +307,7 @@ struct DugView: View {
             .foregroundStyle(Palette.charcoal)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Palette.chartreuse)
+            .background(Palette.warmHighlight)
             .clipShape(Capsule())
             .accessibilityIdentifier("openTodaysCrate")
             Spacer()
@@ -332,7 +332,7 @@ struct DugView: View {
             .foregroundStyle(Palette.charcoal)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Palette.chartreuse)
+            .background(Palette.warmHighlight)
             .clipShape(Capsule())
             Spacer()
         }
@@ -418,7 +418,7 @@ struct DugView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(playing ? Palette.chartreuse : Color.white.opacity(0.06), lineWidth: playing ? 2 : 1)
+                        .stroke(playing ? Palette.warmHighlight : Palette.moss.opacity(0.7), lineWidth: playing ? 2 : 1)
                 )
         }
         .buttonStyle(.plain)
@@ -488,7 +488,7 @@ struct DugView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .foregroundStyle(selected ? Palette.charcoal : Palette.ivory)
-                .background(selected ? Palette.chartreuse : Color.white.opacity(0.08))
+                .background(selected ? Palette.sage : Palette.moss.opacity(0.45))
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)

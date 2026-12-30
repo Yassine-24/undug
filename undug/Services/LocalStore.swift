@@ -30,6 +30,8 @@ final class LocalStore {
         static let artistVisits = "undug.artistVisits"
         static let earlyFinds = "undug.earlyFinds"
         static let notifications = "undug.notifications"
+        static let lastCrateAction = "undug.lastCrateAction"
+        static let artistView = "undug.artistView"
     }
 
     func loadProfile() -> ListenerProfile {
@@ -218,14 +220,35 @@ final class LocalStore {
         defaults.set(enabled, forKey: Key.notifications)
     }
 
+    func loadLastCrateAction() -> CrateAction? {
+        decode(CrateAction.self, key: Key.lastCrateAction)
+    }
+
+    func saveLastCrateAction(_ action: CrateAction?) {
+        if let action {
+            encode(action, key: Key.lastCrateAction)
+        } else {
+            defaults.removeObject(forKey: Key.lastCrateAction)
+        }
+    }
+
+    func loadArtistView() -> Bool {
+        defaults.bool(forKey: Key.artistView)
+    }
+
+    func saveArtistView(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Key.artistView)
+    }
+
     func resetAll() {
         [
             Key.profile, Key.saved, Key.follows, Key.blocked, Key.daily, Key.listens,
             Key.skips, Key.submissions, Key.reports, Key.hidden, Key.publishedTracks,
             Key.publishedArtists, Key.analytics, Key.firstListens, Key.heard, Key.crateOpened,
             Key.swipeHint, Key.crateHistory, Key.digDays, Key.crateDecisions, Key.crateDecisionDay,
-            Key.artistVisits, Key.earlyFinds, Key.notifications
+            Key.artistVisits, Key.earlyFinds, Key.notifications, Key.lastCrateAction, Key.artistView
         ].forEach { defaults.removeObject(forKey: $0) }
+        KeychainStore.clearToken()
     }
 
     private func encode<T: Encodable>(_ value: T, key: String) {
