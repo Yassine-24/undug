@@ -10,6 +10,10 @@ struct AuthFlow: View {
     @State private var showPrivacy = false
     @State private var showTerms = false
     @State private var busy = false
+    #if DEBUG
+    @State private var showAPISettings = false
+    @State private var apiURL = APIConfig.baseURL
+    #endif
 
     private enum Mode { case welcome, signup, login, reset }
 
@@ -40,6 +44,14 @@ struct AuthFlow: View {
         }
         .sheet(isPresented: $showPrivacy) { LegalDocumentView(kind: .privacy) }
         .sheet(isPresented: $showTerms) { LegalDocumentView(kind: .terms) }
+        #if DEBUG
+        .sheet(isPresented: $showAPISettings, onDismiss: {
+            if apiURL != APIConfig.baseURL {
+                apiURL = APIConfig.baseURL
+                model.lastError = nil
+            }
+        }) { APISettingsSheet() }
+        #endif
     }
 
     private var welcome: some View {
@@ -55,6 +67,12 @@ struct AuthFlow: View {
             Button("Log in") { mode = .login }
                 .foregroundStyle(Palette.warmHighlight)
                 .accessibilityIdentifier("goToLogin")
+            #if DEBUG
+            Button("API: \(apiURL.host ?? apiURL.absoluteString)") { showAPISettings = true }
+                .font(.footnote)
+                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityIdentifier("openAPISettings")
+            #endif
         }
     }
 

@@ -2,16 +2,83 @@ import Foundation
 
 enum APIConfig {
     static let defaultsKey = "undug.apiBaseURL"
+    static let migrationKey = "undug.apiBaseURL.migratedToLive"
+    static let defaultBaseURL = URL(string: "https://undug-api.onrender.com")!
+    static let localBaseURL = URL(string: "http://localhost:8787")!
 
-    static var baseURL: URL {
-        if let stored = UserDefaults.standard.string(forKey: defaultsKey), let url = URL(string: stored), !stored.isEmpty {
-            return url
-        }
-        return URL(string: "http://localhost:8787")!
+    /// Only debug builds have the editor for an override, so only they honor one.
+    static var allowsOverride: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
     }
 
-    static func setBaseURL(_ value: String) {
-        UserDefaults.standard.set(value, forKey: defaultsKey)
+    static var baseURL: URL {
+        baseURL(in: .standard)
+    }
+
+    @discardableResult
+    static func setBaseURL(_ value: String) -> Bool {
+        setBaseURL(value, in: .standard)
+    }
+
+    static func baseURL(in defaults: UserDefaults, allowsOverride: Bool = APIConfig.allowsOverride) -> URL {
+        migrateLegacyOverride(in: defaults)
+        guard allowsOverride,
+              let stored = defaults.string(forKey: defaultsKey),
+              let url = parse(stored) else { return defaultBaseURL }
+        return url
+    }
+
+    /// Saves an override. An empty value, or the default URL, removes the override.
+    /// Returns false and keeps the current value when `value` is not an http(s) URL.
+    @discardableResult
+    static func setBaseURL(_ value: String, in defaults: UserDefaults) -> Bool {
+        migrateLegacyOverride(in: defaults)
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            defaults.removeObject(forKey: defaultsKey)
+            return true
+        }
+        guard let url = parse(trimmed) else { return false }
+        if url == defaultBaseURL {
+            defaults.removeObject(forKey: defaultsKey)
+        } else {
+            defaults.set(url.absoluteString, forKey: defaultsKey)
+        }
+        return true
+    }
+
+    /// Runs once per install. Drops a local or unusable URL saved while localhost was the
+    /// default. Overrides saved after this, including localhost, are kept.
+    static func migrateLegacyOverride(in defaults: UserDefaults) {
+        guard !defaults.bool(forKey: migrationKey) else { return }
+        if let stored = defaults.string(forKey: defaultsKey) {
+            if let url = parse(stored), url.scheme?.lowercased() == "https", !isLocal(url), url != defaultBaseURL {
+                defaults.set(url.absoluteString, forKey: defaultsKey)
+            } else {
+                defaults.removeObject(forKey: defaultsKey)
+            }
+        }
+        defaults.set(true, forKey: migrationKey)
+    }
+
+    private static func parse(_ value: String) -> URL? {
+        var trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
+    }
+
+    private static func isLocal(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return true }
+        return host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local")
+            || host.hasPrefix("127.") || host == "0.0.0.0" || host == "::1" || host == "[::1]"
     }
 }
 
@@ -89,11 +156,12 @@ struct RemoteCatalogDTO: Codable {
 
 enum APIError: LocalizedError {
     case message(String)
+    case unauthorized(String)
     case offline
 
     var errorDescription: String? {
         switch self {
-        case .message(let text): return text
+        case .message(let text), .unauthorized(let text): return text
         case .offline: return "Can't reach undug right now. Check the connection and try again."
         }
     }
@@ -300,7 +368,7 @@ final class APIClient {
         }
         do {
             let (data, response) = try await session.data(for: request)
-            try throwIfNeeded(data: data, response: response)
+            try throwIfNeeded(data: data, response: response, authed: authed)
             if T.self == OKResponse.self, data.isEmpty {
                 return OKResponse(ok: true) as! T
             }
@@ -312,11 +380,12 @@ final class APIClient {
         }
     }
 
-    private func throwIfNeeded(data: Data, response: URLResponse) throws {
+    private func throwIfNeeded(data: Data, response: URLResponse, authed: Bool = false) throws {
         guard let http = response as? HTTPURLResponse else { throw APIError.offline }
         guard (200..<300).contains(http.statusCode) else {
             if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let message = object["error"] as? String {
+                if authed, http.statusCode == 401 { throw APIError.unauthorized(message) }
                 throw APIError.message(message)
             }
             throw APIError.message("Request failed")

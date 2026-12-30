@@ -37,9 +37,13 @@ The admin site is not reachable from the iOS app. Only admin accounts can sign i
 
 ## Point the iOS app at the deployed API
 
-On a debug build, open Settings and set the API base URL to the Render URL.
+Debug and release builds, including TestFlight and App Store builds, use `https://undug-api.onrender.com` by default. To move the API, change `APIConfig.defaultBaseURL` in `undug/Services/APIClient.swift` and set `PUBLIC_BASE_URL` on the server to the same URL.
 
-For a TestFlight or App Store build, set the default in `APIConfig` or ship a configuration value, and keep App Transport Security limited to the hosts you actually use. Localhost HTTP is allowed for Simulator development only.
+On a debug build, the API settings on the welcome screen and in Settings can override that URL. The override is stored in UserDefaults under `undug.apiBaseURL`. Release builds ignore it.
+
+The first time a build with the live default runs, it removes any local or non-HTTPS URL saved by an earlier build. Overrides saved after that are kept. If the server rejects a saved session at launch, the app signs out so the user can log in again.
+
+The live API uses HTTPS and needs no App Transport Security exception. `Info.plist` allows plain HTTP only for local networking, `localhost`, and `127.0.0.1`, for local development.
 
 ## Local verification
 
@@ -51,4 +55,4 @@ cd server && npm run migrate && npm run seed && npm run dev
 cd admin && npm run dev
 ```
 
-Then sign up in the Simulator, dig a crate, submit a cropped artist clip, and approve it on the admin site.
+Then switch a debug build to **Use local server**, sign up in the Simulator, dig a crate, submit a cropped artist clip, and approve it on the admin site.

@@ -66,6 +66,7 @@ final class AppModel {
     private var playAllQueue: [String] = []
 
     init(store: LocalStore = LocalStore()) {
+        APIConfig.migrateLegacyOverride(in: .standard)
         self.store = store
         self.catalogService = MockCatalogService(store: store)
         self.analytics = LocalAnalyticsLogger(store: store)
@@ -105,9 +106,10 @@ final class AppModel {
         restoreFinishedCrateIfNeeded()
         playback.observeInterruptions()
         if let token = KeychainStore.loadToken() {
+            let isDemoLaunch = ProcessInfo.processInfo.arguments.contains(where: { AppModel.demoArgs.contains($0) })
             APIClient.memoryToken = token
             signedIn = true
-            Task { await restoreSession() }
+            Task { await restoreSession(signOutIfRejected: !isDemoLaunch) }
         }
     }
 
@@ -1085,6 +1087,8 @@ final class AppModel {
         store.saveSkipCounts(skipCounts)
     }
 
+    private static let demoArgs = ["-undugDemoListener", "-undugStudio", "-undugSkipCrateOpen", "-undugShowYou", "-undugSeedSaved", "-undugCropDemo", "-undugCoverStack", "-undugPhotoFit", "-undugReleaseCard", "-undugShowRecap", "-undugLastRecord", "-undugMidSwipe", "-undugForceCrateOpen"]
+
     private func applyLaunchOverrides() {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-undugReset") {
@@ -1111,8 +1115,7 @@ final class AppModel {
             catalogService.reloadFromDisk()
             catalog = (try? catalogService.loadCatalog()) ?? catalog
         }
-        let demoArgs = ["-undugDemoListener", "-undugStudio", "-undugSkipCrateOpen", "-undugShowYou", "-undugSeedSaved", "-undugCropDemo", "-undugCoverStack", "-undugPhotoFit", "-undugReleaseCard", "-undugShowRecap", "-undugLastRecord", "-undugMidSwipe", "-undugForceCrateOpen"]
-        if args.contains(where: { demoArgs.contains($0) }) {
+        if args.contains(where: { AppModel.demoArgs.contains($0) }) {
             signedIn = true
         }
         if args.contains("-undugDemoListener") {
@@ -1446,7 +1449,7 @@ final class AppModel {
         }
     }
 
-    private func restoreSession() async {
+    private func restoreSession(signOutIfRejected: Bool = false) async {
         do {
             let me = try await APIClient.shared.me()
             applyAuth(me.user)
@@ -1461,6 +1464,11 @@ final class AppModel {
             if me.profile.onboardingComplete {
                 await refreshRemoteCrate(force: false)
             }
+        } catch APIError.unauthorized where signOutIfRejected {
+            // The server no longer accepts this token, for example one issued by a local
+            // server before the app moved to the live API.
+            logOut()
+            lastError = "Your session ended. Log in again to continue."
         } catch {
             lastError = error.localizedDescription
         }
