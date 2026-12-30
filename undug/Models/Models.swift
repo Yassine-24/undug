@@ -133,6 +133,70 @@ struct Track: Identifiable, Codable, Hashable {
     var territories: [String]
     /// Track cover uploaded by the artist. Nil falls back to the profile photo.
     var coverArt: String? = nil
+    /// Seconds into the clip where the excerpt starts. Artists pick the catchiest part.
+    var excerptStartSeconds: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case id, artistId, title, primaryGenre, secondaryGenre, descriptors, explicit
+        case unreleased, plannedReleaseDate, releaseURL, clip, durationSeconds, status
+        case territories, coverArt, excerptStartSeconds
+    }
+
+    init(
+        id: String,
+        artistId: String,
+        title: String,
+        primaryGenre: String,
+        secondaryGenre: String?,
+        descriptors: [String],
+        explicit: Bool,
+        unreleased: Bool,
+        plannedReleaseDate: String?,
+        releaseURL: String?,
+        clip: String,
+        durationSeconds: Int,
+        status: TrackStatus,
+        territories: [String],
+        coverArt: String? = nil,
+        excerptStartSeconds: Double = 0
+    ) {
+        self.id = id
+        self.artistId = artistId
+        self.title = title
+        self.primaryGenre = primaryGenre
+        self.secondaryGenre = secondaryGenre
+        self.descriptors = descriptors
+        self.explicit = explicit
+        self.unreleased = unreleased
+        self.plannedReleaseDate = plannedReleaseDate
+        self.releaseURL = releaseURL
+        self.clip = clip
+        self.durationSeconds = durationSeconds
+        self.status = status
+        self.territories = territories
+        self.coverArt = coverArt
+        self.excerptStartSeconds = excerptStartSeconds
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        artistId = try container.decode(String.self, forKey: .artistId)
+        title = try container.decode(String.self, forKey: .title)
+        primaryGenre = try container.decode(String.self, forKey: .primaryGenre)
+        secondaryGenre = try container.decodeIfPresent(String.self, forKey: .secondaryGenre)
+        descriptors = try container.decode([String].self, forKey: .descriptors)
+        explicit = try container.decode(Bool.self, forKey: .explicit)
+        unreleased = try container.decode(Bool.self, forKey: .unreleased)
+        plannedReleaseDate = try container.decodeIfPresent(String.self, forKey: .plannedReleaseDate)
+        releaseURL = try container.decodeIfPresent(String.self, forKey: .releaseURL)
+        clip = try container.decode(String.self, forKey: .clip)
+        durationSeconds = try container.decode(Int.self, forKey: .durationSeconds)
+        status = try container.decode(TrackStatus.self, forKey: .status)
+        territories = try container.decode([String].self, forKey: .territories)
+        coverArt = try container.decodeIfPresent(String.self, forKey: .coverArt)
+        excerptStartSeconds = try container.decodeIfPresent(Double.self, forKey: .excerptStartSeconds) ?? 0
+    }
 
     var genres: [Genre] {
         [Genre.parse(primaryGenre), Genre.parse(secondaryGenre)].compactMap { $0 }
@@ -196,6 +260,27 @@ struct DailySet: Codable, Equatable {
     var activeIDs: [String] { showingExtras ? extraTrackIDs : trackIDs }
 }
 
+struct CrateHistoryEntry: Codable, Equatable, Identifiable, Hashable {
+    var dateKey: String
+    var trackIDs: [String]
+
+    var id: String { dateKey }
+}
+
+struct ArtistTrackStats: Equatable {
+    var trackID: String
+    var title: String
+    var digs: Int
+    var skips: Int
+    var starts: Int
+
+    var skipRate: Double {
+        let decisions = digs + skips
+        guard decisions > 0 else { return 0 }
+        return Double(skips) / Double(decisions)
+    }
+}
+
 struct CrateAction: Equatable {
     var trackID: String
     var index: Int
@@ -238,6 +323,8 @@ struct Submission: Identifiable, Codable, Hashable {
     /// Optional track cover. Empty when the artist did not add one.
     var artworkFileName: String
     var profilePhotoFileName: String = ""
+    /// Seconds into the clip where the excerpt should start.
+    var excerptStartSeconds: Double = 0
     var status: SubmissionStatus
     var reviewerNote: String?
     var createdAt: Date
@@ -245,7 +332,7 @@ struct Submission: Identifiable, Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, artistID, title, primaryGenre, secondaryGenre, descriptors, explicit
         case unreleased, plannedReleaseDate, bio, rightsAttested, contributors, sampleDisclosure
-        case clipFileName, artworkFileName, profilePhotoFileName, status, reviewerNote, createdAt
+        case clipFileName, artworkFileName, profilePhotoFileName, excerptStartSeconds, status, reviewerNote, createdAt
     }
 
     init(
@@ -265,6 +352,7 @@ struct Submission: Identifiable, Codable, Hashable {
         clipFileName: String,
         artworkFileName: String,
         profilePhotoFileName: String = "",
+        excerptStartSeconds: Double = 0,
         status: SubmissionStatus,
         reviewerNote: String?,
         createdAt: Date
@@ -285,6 +373,7 @@ struct Submission: Identifiable, Codable, Hashable {
         self.clipFileName = clipFileName
         self.artworkFileName = artworkFileName
         self.profilePhotoFileName = profilePhotoFileName
+        self.excerptStartSeconds = excerptStartSeconds
         self.status = status
         self.reviewerNote = reviewerNote
         self.createdAt = createdAt
@@ -308,6 +397,7 @@ struct Submission: Identifiable, Codable, Hashable {
         clipFileName = try container.decode(String.self, forKey: .clipFileName)
         artworkFileName = try container.decodeIfPresent(String.self, forKey: .artworkFileName) ?? ""
         profilePhotoFileName = try container.decodeIfPresent(String.self, forKey: .profilePhotoFileName) ?? ""
+        excerptStartSeconds = try container.decodeIfPresent(Double.self, forKey: .excerptStartSeconds) ?? 0
         status = try container.decode(SubmissionStatus.self, forKey: .status)
         reviewerNote = try container.decodeIfPresent(String.self, forKey: .reviewerNote)
         createdAt = try container.decode(Date.self, forKey: .createdAt)

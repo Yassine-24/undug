@@ -400,6 +400,7 @@ def write_catalog() -> None:
                 "durationSeconds": 30,
                 "status": "approved",
                 "territories": ["US", "CA", "GB", "AU"],
+                "excerptStartSeconds": round((index % 7) * 1.2, 1),
             }
         )
         covers = {

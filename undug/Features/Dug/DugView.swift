@@ -1,15 +1,48 @@
 import SwiftUI
 
+private enum DugSort: String, CaseIterable, Identifiable {
+    case recent
+    case artist
+    case genre
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .recent: return "Recent"
+        case .artist: return "Artist"
+        case .genre: return "Genre"
+        }
+    }
+}
+
 struct DugView: View {
     @Environment(AppModel.self) private var model
     @Binding var showSettings: Bool
     @State private var filter: Genre?
+    @State private var sort: DugSort = .recent
     @State private var selectedArtist: Artist?
 
     private var visibleTracks: [Track] {
-        model.dugTracks.filter { track in
+        let filtered = model.dugTracks.filter { track in
             guard let filter else { return true }
             return track.genres.contains(filter)
+        }
+        switch sort {
+        case .recent:
+            return filtered
+        case .artist:
+            return filtered.sorted { lhs, rhs in
+                let left = model.artist(for: lhs)?.name ?? ""
+                let right = model.artist(for: rhs)?.name ?? ""
+                if left != right { return left < right }
+                return lhs.title < rhs.title
+            }
+        case .genre:
+            return filtered.sorted { lhs, rhs in
+                if lhs.primaryGenre != rhs.primaryGenre { return lhs.primaryGenre < rhs.primaryGenre }
+                return lhs.title < rhs.title
+            }
         }
     }
 
@@ -35,6 +68,33 @@ struct DugView: View {
                 .accessibilityLabel("Settings")
             }
 
+            HStack(spacing: 8) {
+                ForEach(DugSort.allCases) { option in
+                    filterChip(title: option.title, selected: sort == option) { sort = option }
+                }
+                Spacer()
+                Button {
+                    if model.playAllActive {
+                        model.playback.pause()
+                        model.playAllActive = false
+                        model.syncPlaybackState()
+                    } else {
+                        model.playAllDug(visibleTracks)
+                    }
+                } label: {
+                    Text(model.playAllActive && model.playback.isPlaying ? "Pause all" : "Play all dug")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.charcoal)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Palette.chartreuse)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(visibleTracks.isEmpty)
+                .accessibilityIdentifier("playAllDug")
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     filterChip(title: "All", selected: filter == nil) { filter = nil }
@@ -43,6 +103,7 @@ struct DugView: View {
                     }
                 }
             }
+            .accessibilityIdentifier("dugSort")
 
             if visibleTracks.isEmpty {
                 Spacer()

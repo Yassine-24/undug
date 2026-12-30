@@ -17,6 +17,8 @@ struct ArtistStudioView: View {
     @State private var clipName = "vela-room-small-room.m4a"
     @State private var artworkName = ""
     @State private var profilePhotoName = ""
+    @State private var excerptStart = 0.0
+    @State private var previewPlayerNote = "Choose the catchiest part. The clip starts here."
     @State private var releaseTrackID = ""
     @State private var releaseURL = ""
     @State private var message: String?
@@ -49,6 +51,16 @@ struct ArtistStudioView: View {
                     Text("Small Room").tag("vela-room-small-room.m4a")
                     Text("First Crowd").tag("vela-room-first-crowd.m4a")
                     Text("Porch Light Cipher").tag("mira-vale-porch-light-cipher.m4a")
+                }
+                Text(previewPlayerNote)
+                    .font(.footnote)
+                Slider(value: $excerptStart, in: 0...18, step: 0.5)
+                    .accessibilityLabel("Excerpt start")
+                    .accessibilityValue("\(Int(excerptStart)) seconds")
+                Text("Starts at \(excerptStart, specifier: "%.1f")s")
+                    .font(.footnote)
+                Button("Preview from this point") {
+                    previewClip()
                 }
                 Picker("Cover art", selection: $artworkName) {
                     Text("None").tag("")
@@ -118,6 +130,25 @@ struct ArtistStudioView: View {
                 .disabled(!canSubmit)
                 if let message {
                     Text(message)
+                }
+            }
+
+            Section("Listener stats") {
+                let stats = model.artistStats(for: model.profile.artistIdentityID ?? "vela-room")
+                Text("Follows: \(stats.follows)")
+                    .accessibilityIdentifier("artistFollowStats")
+                if stats.tracks.isEmpty {
+                    Text("No approved tracks yet.")
+                }
+                ForEach(stats.tracks, id: \.trackID) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.title).font(.headline)
+                        Text("Digs \(row.digs) · Skip rate \(Int((row.skipRate * 100).rounded()))% · Starts \(row.starts)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("stats-\(row.trackID)")
                 }
             }
 
@@ -226,6 +257,7 @@ struct ArtistStudioView: View {
             clipFileName: clipName,
             artworkFileName: artworkName,
             profilePhotoFileName: profilePhotoName,
+            excerptStartSeconds: excerptStart,
             status: .pending,
             reviewerNote: nil,
             createdAt: Date()
@@ -234,5 +266,27 @@ struct ArtistStudioView: View {
         message = "Submitted. A reviewer must approve it before listeners hear it."
         title = ""
         rights = false
+        excerptStart = 0
+    }
+
+    private func previewClip() {
+        let track = Track(
+            id: "studio-preview",
+            artistId: model.profile.artistIdentityID ?? "vela-room",
+            title: title.isEmpty ? "Preview" : title,
+            primaryGenre: primary.rawValue,
+            secondaryGenre: secondary?.rawValue,
+            descriptors: Array(descriptors),
+            explicit: explicit,
+            unreleased: unreleased,
+            plannedReleaseDate: nil,
+            releaseURL: nil,
+            clip: clipName,
+            durationSeconds: 30,
+            status: .approved,
+            territories: ["US"],
+            excerptStartSeconds: excerptStart
+        )
+        model.play(track)
     }
 }

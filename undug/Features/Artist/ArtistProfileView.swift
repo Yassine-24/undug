@@ -29,10 +29,26 @@ struct ArtistProfileView: View {
                         .foregroundStyle(Palette.ivory)
 
                     HStack(spacing: 12) {
-                        PrimaryButton(title: model.follows.contains(artist.id) ? "Following" : "Follow") {
+                        Button {
                             model.toggleFollow(artist)
+                        } label: {
+                            HStack(spacing: 8) {
+                                if model.follows.contains(artist.id) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(Palette.chartreuse)
+                                }
+                                Text(model.follows.contains(artist.id) ? "Following" : "Follow")
+                                    .font(.headline)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .foregroundStyle(model.follows.contains(artist.id) ? Palette.ivory : Palette.charcoal)
+                            .background(model.follows.contains(artist.id) ? Palette.charcoalSoft : Palette.chartreuse)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("followArtist")
+                        .accessibilityLabel(model.follows.contains(artist.id) ? "Following" : "Follow")
                     }
 
                     Text("Clips")

@@ -16,13 +16,19 @@ struct TodayView: View {
     @State private var chromeRevealed = false
     @State private var crateFaded = false
     @State private var settleGeneration = 0
+    @State private var crossedThreshold = false
+    @State private var hintNudge: CGFloat = 0
+    @State private var showHistory = false
+    @State private var shareTrack: Track?
+    @State private var cardWidth: CGFloat = 340
+    @State private var hintVisible = false
 
     private var stackStartPose: Bool {
         crateSettling && !stackLanded && !reduceMotion
     }
 
     /// Matches the risen top sleeve: 168pt, shifted up and right, tilted 6°.
-    private let settleScale: CGFloat = 0.494
+    private var settleScale: CGFloat { 168 / max(cardWidth, 1) }
     private let settleOffset = CGSize(width: 10, height: -165)
 
     private var crateOpening: Bool {
@@ -45,13 +51,28 @@ struct TodayView: View {
         .onAppear {
             if model.showCrateOpen {
                 model.preloadCurrentClip()
+                model.preloadUpcomingClips()
                 model.preloadCrateArtwork()
             } else if let track = model.currentTrack, model.playback.currentTrackID != track.id {
                 model.play(track)
+            } else {
+                model.preloadUpcomingClips()
             }
             if model.demoMidSwipe {
                 drag = CGSize(width: 108, height: -6)
             }
+            if model.pendingShareCard, let track = model.currentTrack {
+                shareTrack = track
+            }
+            presentHintIfNeeded()
+        }
+        .task(id: hintVisible) {
+            guard hintVisible else { return }
+            try? await Task.sleep(for: .seconds(3.2))
+            guard !Task.isCancelled else { return }
+            hintNudge = 0
+            hintVisible = false
+            model.markSwipeHintSeen()
         }
         .sheet(isPresented: $showArtist) {
             if let track = model.currentTrack, let artist = model.artist(for: track) {
@@ -61,6 +82,14 @@ struct TodayView: View {
         .sheet(isPresented: $showReport) {
             if let track = model.currentTrack {
                 ReportSheet(kind: .track, targetID: track.id, title: track.title)
+            }
+        }
+        .sheet(isPresented: $showHistory) {
+            CrateHistoryView()
+        }
+        .sheet(item: $shareTrack) { track in
+            if let artist = model.artist(for: track) {
+                ShareCardPreview(track: track, artist: artist, sleeve: model.sleeveArt(for: track))
             }
         }
         .confirmationDialog("Block this artist?", isPresented: $confirmBlock, titleVisibility: .visible) {
@@ -89,46 +118,80 @@ struct TodayView: View {
     }
 
     private var crate: some View {
-        VStack(spacing: 0) {
-            header
-            Spacer(minLength: 10)
-            ZStack {
-                stack
-                    .scaleEffect(stackStartPose ? settleScale : 1)
-                    .offset(stackStartPose ? settleOffset : .zero)
-                    .rotationEffect(.degrees(stackStartPose ? 6 : 0))
-                    .opacity(stackOpacity)
+        GeometryReader { geo in
+            let width = min(geo.size.width - 16, 400)
+            VStack(spacing: 4) {
+                header
+                ZStack {
+                    stack
+                        .scaleEffect(stackStartPose ? settleScale : 1)
+                        .offset(stackStartPose ? settleOffset : .zero)
+                        .rotationEffect(.degrees(stackStartPose ? 6 : 0))
+                        .opacity(stackOpacity)
+                        .allowsHitTesting(!crateOpening)
+                        .accessibilityHidden(crateOpening)
+                        .zIndex(crateSettling ? 2 : 0)
+                    if crateOpening {
+                        CrateOpenView(
+                            sleeves: model.crateStack.map { model.sleeveArt(for: $0) },
+                            reduceMotion: reduceMotion,
+                            sleevesHidden: false,
+                            onRiseFinished: { beginCrateSettle(skip: false) },
+                            onSkip: { beginCrateSettle(skip: true) }
+                        )
+                        .opacity(crateFaded ? 0 : 1)
+                        .allowsHitTesting(!crateSettling)
+                        .zIndex(1)
+                    }
+                    if crateSettling {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { finishCrateSettle(animated: true) }
+                            .accessibilityHidden(true)
+                    }
+                    if showHint {
+                        hintBanner
+                            .offset(y: -150)
+                            .zIndex(8)
+                    }
+                }
+                .frame(maxWidth: width, maxHeight: .infinity, alignment: .bottom)
+                .onAppear { cardWidth = width }
+                .onChange(of: width) { _, next in cardWidth = next }
+
+                controlPill
+                    .opacity(crateOpening ? 0 : 1)
                     .allowsHitTesting(!crateOpening)
-                    .accessibilityHidden(crateOpening)
-                    .zIndex(crateSettling ? 2 : 0)
-                if crateOpening {
-                    CrateOpenView(
-                        sleeves: model.crateStack.map { model.sleeveArt(for: $0) },
-                        reduceMotion: reduceMotion,
-                        sleevesHidden: false,
-                        onRiseFinished: { beginCrateSettle(skip: false) },
-                        onSkip: { beginCrateSettle(skip: true) }
-                    )
-                    .opacity(crateFaded ? 0 : 1)
-                    .allowsHitTesting(!crateSettling)
-                    .zIndex(1)
-                }
-                if crateSettling {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { finishCrateSettle(animated: true) }
-                        .accessibilityHidden(true)
-                }
             }
-            .frame(maxWidth: 340, maxHeight: .infinity)
-            .padding(.horizontal, 22)
-            Spacer(minLength: 10)
-            controlPill
-                .padding(.bottom, 8)
-                .opacity(crateOpening ? 0 : 1)
-                .allowsHitTesting(!crateOpening)
+            .padding(.top, 4)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .padding(.top, 6)
+    }
+
+    private var showHint: Bool {
+        hintVisible && model.shouldShowSwipeHint && !crateOpening && model.currentTrack != nil && flying == nil
+    }
+
+    private var hintBanner: some View {
+        Text("→ dig  ·  ← skip")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.charcoal)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Palette.chartreuse)
+            .clipShape(Capsule())
+            .accessibilityLabel("Swipe right to dig, swipe left to skip")
+            .accessibilityIdentifier("swipeHint")
+    }
+
+    private func presentHintIfNeeded() {
+        guard model.shouldShowSwipeHint, !crateOpening else { return }
+        hintVisible = true
+        guard !reduceMotion else { return }
+        hintNudge = 0
+        withAnimation(.easeInOut(duration: 0.7).repeatCount(2, autoreverses: true)) {
+            hintNudge = 18
+        }
     }
 
     private var stackOpacity: Double {
@@ -143,8 +206,6 @@ struct TodayView: View {
         let generation = settleGeneration
         let quick = skip || reduceMotion
 
-        // Pose the real card on the risen sleeve before anything fades.
-        // Animating this flag would interpolate from the hidden full-size card.
         var snap = Transaction()
         snap.disablesAnimations = true
         withTransaction(snap) {
@@ -154,8 +215,6 @@ struct TodayView: View {
             crateFaded = false
         }
 
-        // Let the posed card commit for a frame before the spring, or SwiftUI
-        // interpolates from the hidden full-size card.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             guard generation == settleGeneration, crateOpening else { return }
             if reduceMotion {
@@ -214,10 +273,11 @@ struct TodayView: View {
         if let track = model.currentTrack {
             model.play(track)
         }
+        presentHintIfNeeded()
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center) {
                 WordmarkView(light: true, height: 22)
                 Spacer()
@@ -230,12 +290,44 @@ struct TodayView: View {
                 }
                 .accessibilityLabel("Settings")
             }
-            Text("Today’s crate · \(model.recordsLeft) left")
-                .font(.subheadline)
-                .foregroundStyle(Palette.ivoryMuted)
-                .accessibilityLabel("Today’s crate, \(model.recordsLeft) records left")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    crateCountLabel
+                    Spacer()
+                    streakLabel
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    crateCountLabel
+                    streakLabel
+                }
+            }
+            Button("Past crates") { showHistory = true }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.ivory)
+                .accessibilityIdentifier("pastCrates")
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 22)
+    }
+
+    private var crateCountLabel: some View {
+        Text("Today’s crate · \(model.recordsLeft) left")
+            .font(.subheadline)
+            .foregroundStyle(Palette.ivoryMuted)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+            .accessibilityLabel("Today’s crate, \(model.recordsLeft) records left")
+    }
+
+    @ViewBuilder
+    private var streakLabel: some View {
+        if model.diggingStreak > 0 {
+            Text("\(model.diggingStreak) days digging")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.ivoryMuted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityLabel("\(model.diggingStreak) day digging streak")
+        }
     }
 
     private var stack: some View {
@@ -246,7 +338,7 @@ struct TodayView: View {
                     let isTop = index == 0
                     sleeveCard(track: track, artist: artist, isTop: isTop)
                         .scaleEffect(isTop ? 1 : (index == 1 ? 0.96 : 0.92))
-                        .offset(y: isTop ? 0 : (index == 1 ? -22 : -40))
+                        .offset(y: isTop ? 0 : (index == 1 ? -26 : -46))
                         .opacity(stackStartPose && !isTop ? 0 : (isTop ? 1 : (index == 1 ? 0.88 : 0.62)))
                         .zIndex(Double(cards.count - index))
                         .allowsHitTesting(isTop)
@@ -262,7 +354,7 @@ struct TodayView: View {
                     explicit: flying.track.explicit,
                     progress: 0,
                     isPlaying: false,
-                    vinylReveal: flying.dug ? 1 : 0.2,
+                    vinylReveal: flying.dug ? 1 : 0.15,
                     stampOpacity: flying.dug ? 1 : 0,
                     showsChrome: true,
                     scrubEnabled: false,
@@ -276,7 +368,7 @@ struct TodayView: View {
                 .allowsHitTesting(false)
             }
         }
-        .frame(maxWidth: 340)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
     }
 
@@ -284,6 +376,12 @@ struct TodayView: View {
         let playing = model.playback.currentTrackID == track.id && model.playback.isPlaying
         let progress = model.playback.currentTrackID == track.id ? model.playback.progress : 0
         let dugProgress = min(1, max(0, drag.width / 120))
+        let vinyl: CGFloat = {
+            if !isTop { return 0 }
+            if dugProgress > 0.02 { return dugProgress }
+            if playing { return 0.55 }
+            return 0
+        }()
         return RecordSleeveView(
             sleeve: model.sleeveArt(for: track),
             title: track.title,
@@ -292,7 +390,7 @@ struct TodayView: View {
             explicit: track.explicit,
             progress: isTop ? progress : 0,
             isPlaying: isTop && playing,
-            vinylReveal: isTop ? dugProgress : 0,
+            vinylReveal: vinyl,
             stampOpacity: isTop ? dugProgress : 0,
             showsChrome: isTop && (!crateOpening || chromeRevealed),
             scrubEnabled: isTop,
@@ -303,23 +401,26 @@ struct TodayView: View {
                 model.seekPlayback(to: value)
             }
         )
-        .offset(isTop ? drag : .zero)
-        .rotationEffect(.degrees(isTop ? Double(drag.width / 18) : 0))
+        .offset(x: isTop ? drag.width + hintNudge : 0, y: isTop ? drag.height : 0)
+        .rotationEffect(.degrees(isTop ? Double((drag.width + hintNudge) / 18) : 0))
         .gesture(isTop ? swipe : nil)
         .onTapGesture {
             guard isTop else { return }
             model.togglePlayback()
         }
         .contextMenu {
+            Button("Share sleeve") { shareTrack = track }
             Button("Report") { showReport = true }
             Button("Block artist", role: .destructive) { confirmBlock = true }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("\(track.title) by \(artist.name)")
         .accessibilityHint("Dig right, skip left, or use the actions.")
         .accessibilityAction(named: "Dig") { commit(dug: true) }
         .accessibilityAction(named: "Skip") { commit(dug: false) }
         .accessibilityAction(named: "Undo") { model.undoLastCrateAction() }
+        .accessibilityAction(named: "Open artist") { showArtist = true }
+        .accessibilityAction(named: "Share sleeve") { shareTrack = track }
         .accessibilityAction(named: model.playback.isPlaying ? "Pause" : "Play") { model.togglePlayback() }
         .accessibilityIdentifier("todaySleeve")
     }
@@ -328,8 +429,16 @@ struct TodayView: View {
         DragGesture(minimumDistance: 16)
             .onChanged { value in
                 drag = value.translation
+                let crossed = abs(value.translation.width) > 110
+                if crossed && !crossedThreshold {
+                    crossedThreshold = true
+                    Haptics.tick()
+                } else if !crossed {
+                    crossedThreshold = false
+                }
             }
             .onEnded { value in
+                crossedThreshold = false
                 if value.translation.width > 110 {
                     commit(dug: true)
                 } else if value.translation.width < -110 {
@@ -344,11 +453,15 @@ struct TodayView: View {
 
     private func commit(dug: Bool) {
         guard let track = model.currentTrack else { return }
+        model.markSwipeHintSeen()
+        hintVisible = false
+        hintNudge = 0
         let direction: CGFloat = dug ? 1 : -1
         let start = drag == .zero ? CGSize(width: direction * 24, height: 0) : drag
         flying = FlyAway(track: track, dug: dug, offset: start)
         drag = .zero
         if dug {
+            Haptics.thump()
             model.digCurrent()
         } else {
             model.skipCurrent()
@@ -392,17 +505,29 @@ struct TodayView: View {
             .accessibilityLabel(playing ? "Pause" : "Play")
 
             Button {
-                if let artist { model.toggleFollow(artist) }
+                if let artist {
+                    model.toggleFollow(artist)
+                }
             } label: {
-                Image(systemName: following ? "person.crop.circle.badge.checkmark" : "person.badge.plus")
+                Image(systemName: following ? "checkmark.circle.fill" : "person.badge.plus")
                     .font(.title3.weight(.semibold))
+                    .foregroundStyle(following ? Palette.chartreuse : Palette.ivory)
             }
             .accessibilityLabel(following ? "Following" : "Follow")
             .accessibilityIdentifier("followArtist")
+
+            Button {
+                shareTrack = model.currentTrack
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.title3.weight(.semibold))
+            }
+            .accessibilityLabel("Share sleeve")
+            .accessibilityIdentifier("shareSleeveButton")
         }
         .foregroundStyle(Palette.ivory)
-        .padding(.horizontal, 28)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
         .undugGlass(in: Capsule())
     }
 

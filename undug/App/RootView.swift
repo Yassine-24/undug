@@ -51,7 +51,7 @@ struct MainTabView: View {
                     DugView(showSettings: $showSettings)
                 }
             }
-            .padding(.bottom, 78)
+            .padding(.bottom, 84)
 
             glassTabBar
                 .padding(.bottom, 10)
@@ -88,7 +88,8 @@ struct MainTabView: View {
         }
         .padding(6)
         .undugGlass(in: Capsule())
-        .frame(maxWidth: 248)
+        .frame(maxWidth: 260)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 72)
     }
 
@@ -101,6 +102,8 @@ struct MainTabView: View {
                 Image(systemName: selected && tab == .dug ? "heart.fill" : system)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(selected ? Palette.chartreuse : Palette.ivory.opacity(0.8))
             .frame(maxWidth: .infinity)

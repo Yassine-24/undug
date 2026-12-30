@@ -91,6 +91,7 @@ struct RecordSleeveView: View {
     var explicit: Bool
     var progress: Double
     var isPlaying: Bool
+    /// 0 keeps the vinyl mostly tucked. 1 slides it out as far as the container allows.
     var vinylReveal: CGFloat
     var stampOpacity: Double
     var showsChrome: Bool
@@ -99,46 +100,49 @@ struct RecordSleeveView: View {
     var onArtistTap: (() -> Void)?
     var onScrub: ((Double, Bool) -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
+            let side = min(geo.size.width - 36, geo.size.height)
+            let vinylSize = side * 0.90
+            let tucked = max(0, side - vinylSize + 8)
+            let full = max(tucked, geo.size.width - vinylSize - 2)
+            let offset = tucked + (full - tucked) * min(1, max(0, vinylReveal))
             ZStack(alignment: .leading) {
                 VinylDisc(label: Color(red: 0.42, green: 0.28, blue: 0.18), spinning: isPlaying && showsChrome)
-                    .frame(width: side * 0.94, height: side * 0.94)
-                    .offset(x: side * (0.28 + 0.28 * vinylReveal))
+                    .frame(width: vinylSize, height: vinylSize)
+                    .offset(x: offset)
                     .opacity(showsChrome ? 0.98 : 0)
+                    .accessibilityHidden(true)
 
                 sleeve(side: side)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
         }
         .aspectRatio(0.92, contentMode: .fit)
     }
 
     private func sleeve(side: CGFloat) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            // Media well: a looping video can replace this artwork later.
+        let accessibility = dynamicTypeSize.isAccessibilitySize
+        return ZStack(alignment: .bottomLeading) {
             SleeveMedia(sleeve: sleeve)
 
             if showsChrome {
                 LinearGradient(
-                    colors: [.clear, .black.opacity(0.12), .black.opacity(0.74)],
+                    colors: [.clear, .black.opacity(0.12), .black.opacity(0.78)],
                     startPoint: .center,
                     endPoint: .bottom
                 )
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        WordmarkView(light: true, height: 16)
-                        Spacer()
-                    }
-                    Spacer()
+                VStack(alignment: .leading, spacing: accessibility ? 4 : 8) {
+                    Spacer(minLength: 0)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(title)
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.title.weight(.bold))
                             .foregroundStyle(Palette.ivory)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
+                            .lineLimit(accessibility ? 3 : 2)
+                            .minimumScaleFactor(0.7)
                         if explicit {
                             Text("E")
                                 .font(.caption2.weight(.bold))
@@ -146,6 +150,7 @@ struct RecordSleeveView: View {
                                 .padding(.vertical, 2)
                                 .overlay(RoundedRectangle(cornerRadius: 3).stroke(Palette.ivory.opacity(0.7), lineWidth: 1))
                                 .foregroundStyle(Palette.ivory)
+                                .accessibilityLabel("Explicit")
                         }
                     }
                     HStack(spacing: 8) {
@@ -154,26 +159,32 @@ struct RecordSleeveView: View {
                         } label: {
                             Text(artistName)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Palette.ivory.opacity(0.92))
+                                .foregroundStyle(Palette.ivory)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Artist \(artistName)")
+                        .accessibilityHint("Opens the artist profile")
+                        .accessibilityAddTraits(.isButton)
                         Text(genre)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .overlay(Capsule().stroke(Palette.ivory.opacity(0.45), lineWidth: 1))
                             .foregroundStyle(Palette.ivory)
+                            .lineLimit(1)
                     }
                 }
-                .padding(18)
-                .padding(.bottom, 12)
+                .padding(accessibility ? 12 : 18)
+                .padding(.bottom, accessibility ? 8 : 12)
 
                 progressLine
             }
 
             if stampOpacity > 0.02 {
                 Text("DUG")
-                    .font(.system(size: 40, weight: .black, design: .rounded))
+                    .font(.system(size: accessibility ? 28 : 40, weight: .black, design: .rounded))
                     .tracking(3)
                     .foregroundStyle(Palette.chartreuse)
                     .padding(.horizontal, 14)
@@ -186,6 +197,7 @@ struct RecordSleeveView: View {
                     .opacity(stampOpacity)
                     .padding(22)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .accessibilityHidden(true)
             }
         }
         .frame(width: side, height: side)
@@ -265,45 +277,136 @@ struct SleeveMedia: View {
     }
 }
 
+enum StableSeed {
+    static func hash(_ string: String) -> UInt64 {
+        var hash: UInt64 = 5381
+        for byte in string.utf8 {
+            hash = ((hash << 5) &+ hash) &+ UInt64(byte)
+        }
+        return hash == 0 ? 0x9E3779B97F4A7C15 : hash
+    }
+}
+
 struct BrandedPlaceholderSleeve: View {
     var seed: String
     var monogram: String
 
     var body: some View {
-        let shift = Double(abs(seed.hashValue % 40))
-        ZStack {
-            Palette.charcoal
-            LinearGradient(
-                colors: [
-                    Color(red: 0.18, green: 0.20, blue: 0.16),
-                    Palette.charcoal,
-                    Color(red: 0.12, green: 0.13, blue: 0.11)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Circle()
-                .stroke(Palette.chartreuse.opacity(0.85), lineWidth: 10)
-                .frame(width: 168, height: 168)
-                .offset(x: 36 + shift * 0.4, y: -36)
-            Circle()
-                .stroke(Palette.ivory.opacity(0.18), lineWidth: 1)
-                .frame(width: 210, height: 210)
-                .offset(x: 36 + shift * 0.4, y: -36)
-            Text(monogram.isEmpty ? "UD" : monogram)
-                .font(.system(size: 44, weight: .bold, design: .serif))
-                .foregroundStyle(Palette.ivory)
-                .offset(x: 36 + shift * 0.4, y: -36)
-            VStack(alignment: .leading, spacing: 10) {
-                WordmarkView(light: true, height: 18)
-                Spacer()
-                Text("undug sleeve")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Palette.ivoryMuted)
-                    .padding(.bottom, 108)
+        let hash = StableSeed.hash(seed)
+        let palette = Self.palette(hash)
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(palette.background))
+            let motif = Int(hash % 5)
+            switch motif {
+            case 0:
+                drawRings(context: &context, size: size, hash: hash, palette: palette)
+            case 1:
+                drawBars(context: &context, size: size, hash: hash, palette: palette)
+            case 2:
+                drawArcs(context: &context, size: size, hash: hash, palette: palette)
+            case 3:
+                drawGrid(context: &context, size: size, hash: hash, palette: palette)
+            default:
+                drawWaves(context: &context, size: size, hash: hash, palette: palette)
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .overlay {
+            Text(monogram.isEmpty ? "UD" : monogram)
+                .font(.system(size: 42, weight: .bold, design: .serif))
+                .foregroundStyle(Palette.ivory)
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private struct Swatch {
+        var background: Color
+        var primary: Color
+        var secondary: Color
+    }
+
+    private static func palette(_ hash: UInt64) -> Swatch {
+        let backgrounds = [
+            Color(red: 0.10, green: 0.11, blue: 0.10),
+            Color(red: 0.16, green: 0.14, blue: 0.12),
+            Color(red: 0.12, green: 0.15, blue: 0.13),
+            Color(red: 0.18, green: 0.16, blue: 0.12)
+        ]
+        let accents = [
+            Palette.chartreuse,
+            Palette.ivory,
+            Color(red: 0.72, green: 0.62, blue: 0.42),
+            Color(red: 0.55, green: 0.62, blue: 0.48)
+        ]
+        return Swatch(
+            background: backgrounds[Int(hash % 4)],
+            primary: accents[Int((hash >> 3) % 4)],
+            secondary: accents[Int((hash >> 7) % 4)]
+        )
+    }
+
+    private func drawRings(context: inout GraphicsContext, size: CGSize, hash: UInt64, palette: Swatch) {
+        let cx = size.width * (0.42 + CGFloat((hash >> 11) % 20) / 100)
+        let cy = size.height * (0.34 + CGFloat((hash >> 15) % 16) / 100)
+        for index in 0..<4 {
+            let radius = size.width * (0.16 + CGFloat(index) * 0.09)
+            let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
+            context.stroke(Path(ellipseIn: rect), with: .color((index.isMultiple(of: 2) ? palette.primary : palette.secondary).opacity(0.85)), lineWidth: index == 0 ? 8 : 2)
+        }
+    }
+
+    private func drawBars(context: inout GraphicsContext, size: CGSize, hash: UInt64, palette: Swatch) {
+        let count = 5 + Int(hash % 4)
+        let gap = size.width / CGFloat(count + 1)
+        for index in 0..<count {
+            let height = size.height * (0.22 + CGFloat((hash >> (index + 2)) % 40) / 100)
+            let rect = CGRect(x: gap * CGFloat(index + 1) - 7, y: size.height * 0.18, width: 10, height: height)
+            context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color((index.isMultiple(of: 2) ? palette.primary : palette.secondary).opacity(0.8)))
+        }
+    }
+
+    private func drawArcs(context: inout GraphicsContext, size: CGSize, hash: UInt64, palette: Swatch) {
+        for index in 0..<3 {
+            var path = Path()
+            let y = size.height * (0.28 + CGFloat(index) * 0.16)
+            path.move(to: CGPoint(x: size.width * 0.08, y: y))
+            path.addQuadCurve(
+                to: CGPoint(x: size.width * 0.92, y: y + CGFloat((hash >> (index * 3)) % 30) - 12),
+                control: CGPoint(x: size.width * 0.5, y: y - 36 - CGFloat(index * 8))
+            )
+            context.stroke(path, with: .color((index == 1 ? palette.primary : palette.secondary).opacity(0.9)), lineWidth: index == 1 ? 8 : 3)
+        }
+    }
+
+    private func drawGrid(context: inout GraphicsContext, size: CGSize, hash: UInt64, palette: Swatch) {
+        let step = size.width / 6
+        for index in 1..<6 {
+            var vertical = Path()
+            vertical.move(to: CGPoint(x: step * CGFloat(index), y: size.height * 0.12))
+            vertical.addLine(to: CGPoint(x: step * CGFloat(index), y: size.height * 0.62))
+            context.stroke(vertical, with: .color(palette.secondary.opacity(0.35)), lineWidth: 1)
+        }
+        let mark = CGRect(
+            x: step * CGFloat(1 + hash % 3),
+            y: step * CGFloat(1 + (hash >> 5) % 2),
+            width: step * 1.6,
+            height: step * 1.6
+        )
+        context.stroke(Path(ellipseIn: mark), with: .color(palette.primary.opacity(0.95)), lineWidth: 7)
+    }
+
+    private func drawWaves(context: inout GraphicsContext, size: CGSize, hash: UInt64, palette: Swatch) {
+        for band in 0..<4 {
+            var path = Path()
+            let base = size.height * (0.22 + CGFloat(band) * 0.1)
+            path.move(to: CGPoint(x: 0, y: base))
+            var x: CGFloat = 0
+            while x <= size.width {
+                let wobble = sin((x / 28) + CGFloat(band) + CGFloat(hash % 9)) * (8 + CGFloat(band * 2))
+                path.addLine(to: CGPoint(x: x, y: base + wobble))
+                x += 6
+            }
+            context.stroke(path, with: .color((band.isMultiple(of: 2) ? palette.primary : palette.secondary).opacity(0.8)), lineWidth: band == 1 ? 5 : 2)
         }
     }
 }

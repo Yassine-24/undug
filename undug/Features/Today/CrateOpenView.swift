@@ -16,8 +16,11 @@ struct CrateOpenView: View {
 
     var body: some View {
         ZStack {
+            RecordCrateBack()
+                .offset(y: phase == .rising ? 18 : 8)
+
             peekingSleeves
-                .offset(y: phase == .closed ? 28 : -86)
+                .offset(y: phase == .closed ? -8 : -92)
                 .opacity(sleevesHidden ? 0 : 1)
 
             RecordCrateFace(stamped: true)
@@ -53,18 +56,18 @@ struct CrateOpenView: View {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, sleeve in
                 SleeveMedia(sleeve: sleeve)
                     .frame(width: 168, height: 168)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .stroke(Color.white.opacity(0.16), lineWidth: 1)
                     )
-                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-                    .rotationEffect(.degrees(Double(index) * -4.5 + 6))
-                    .offset(x: CGFloat(index) * -22 + 28, y: CGFloat(index) * 4)
+                    .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
+                    .rotationEffect(.degrees(Double(index) * -6 + 8))
+                    .offset(x: CGFloat(index) * -26 + 22, y: CGFloat(index) * 8)
                     .zIndex(Double(shown.count - index))
             }
         }
-        .offset(y: -78)
+        .offset(y: -86)
     }
 
     private func handleTap() {
@@ -94,85 +97,122 @@ struct CrateOpenView: View {
     }
 }
 
+struct RecordCrateBack: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(Color(red: 0.14, green: 0.10, blue: 0.08))
+            .frame(width: 300, height: 176)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.black.opacity(0.35), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
+    }
+}
+
 struct RecordCrateFace: View {
     var stamped: Bool
 
     var body: some View {
         ZStack {
             crateSide
-                .offset(x: 10, y: 8)
+                .offset(x: 12, y: 10)
             VStack(spacing: 0) {
                 lip
                 front
             }
         }
-        .frame(width: 292, height: 188)
-        .shadow(color: .black.opacity(0.5), radius: 24, y: 16)
+        .frame(width: 300, height: 196)
+        .shadow(color: .black.opacity(0.55), radius: 26, y: 18)
     }
 
     private var crateSide: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color(red: 0.22, green: 0.16, blue: 0.12))
-            .frame(width: 292, height: 176)
-    }
-
-    private var lip: some View {
-        RoundedRectangle(cornerRadius: 3, style: .continuous)
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.46, green: 0.34, blue: 0.24),
-                        Color(red: 0.32, green: 0.23, blue: 0.16)
+                        Color(red: 0.28, green: 0.20, blue: 0.14),
+                        Color(red: 0.16, green: 0.11, blue: 0.08)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .frame(width: 300, height: 180)
+    }
+
+    private var lip: some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.52, green: 0.38, blue: 0.26),
+                        Color(red: 0.30, green: 0.21, blue: 0.14)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             )
-            .frame(width: 292, height: 16)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.black.opacity(0.35)).frame(height: 2)
+            .frame(width: 300, height: 18)
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Palette.ivory.opacity(0.18), lineWidth: 1)
             }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.black.opacity(0.45)).frame(height: 3)
+            }
+            .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
     }
 
     private var front: some View {
         ZStack {
-            VStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(red: 0.12, green: 0.09, blue: 0.07))
+
+            VStack(spacing: 7) {
                 ForEach(0..<5, id: \.self) { index in
                     slat(index: index)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
 
             HStack {
                 handle
                 Spacer()
                 handle
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
 
             if stamped {
                 digStamp
             }
         }
-        .frame(width: 292, height: 168)
-        .background(Color(red: 0.16, green: 0.12, blue: 0.09))
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .frame(width: 300, height: 174)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(Palette.ivory.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [Palette.ivory.opacity(0.22), Color.black.opacity(0.35)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.5
+                )
         )
-        .overlay { WoodGrain().clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous)) }
+        .overlay { WoodGrain().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     }
 
     private func slat(index: Int) -> some View {
-        let tone = 0.34 + Double(index % 2) * 0.05
-        return RoundedRectangle(cornerRadius: 2, style: .continuous)
+        let tone = 0.36 + Double(index % 2) * 0.05
+        return RoundedRectangle(cornerRadius: 5, style: .continuous)
             .fill(
                 LinearGradient(
                     colors: [
-                        Color(red: tone + 0.10, green: tone * 0.72, blue: tone * 0.48),
-                        Color(red: tone, green: tone * 0.68, blue: tone * 0.44)
+                        Color(red: tone + 0.14, green: tone * 0.74, blue: tone * 0.48),
+                        Color(red: tone, green: tone * 0.66, blue: tone * 0.42),
+                        Color(red: tone - 0.06, green: tone * 0.58, blue: tone * 0.36)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -180,42 +220,48 @@ struct RecordCrateFace: View {
             )
             .frame(height: 24)
             .overlay(alignment: .top) {
-                Rectangle().fill(Palette.ivory.opacity(0.10)).frame(height: 1)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .stroke(Palette.ivory.opacity(0.16), lineWidth: 1)
+                    .padding(.bottom, 18)
             }
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.black.opacity(0.28)).frame(height: 1)
+                Rectangle()
+                    .fill(Color.black.opacity(0.42))
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
             }
+            .shadow(color: .black.opacity(0.55), radius: 2, y: 3)
     }
 
     private var handle: some View {
         Capsule()
-            .fill(Color.black.opacity(0.55))
+            .fill(Color.black.opacity(0.62))
             .frame(width: 28, height: 54)
             .overlay(
                 Capsule()
-                    .stroke(Palette.ivory.opacity(0.16), lineWidth: 1)
+                    .stroke(Palette.ivory.opacity(0.2), lineWidth: 1)
             )
             .overlay(
                 Capsule()
-                    .fill(Color(red: 0.10, green: 0.09, blue: 0.08))
+                    .fill(Color(red: 0.08, green: 0.07, blue: 0.06))
                     .padding(5)
             )
+            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
     }
 
     private var digStamp: some View {
         ZStack {
             Text("dig")
-                .font(.system(size: 44, weight: .heavy, design: .serif))
-                .foregroundStyle(Color(red: 0.14, green: 0.08, blue: 0.05).opacity(0.96))
-                .offset(x: 0.8, y: 1.4)
+                .font(.system(size: 46, weight: .heavy, design: .serif))
+                .foregroundStyle(Color.black.opacity(0.72))
+                .offset(x: 1.2, y: 1.8)
             Text("dig")
-                .font(.system(size: 44, weight: .heavy, design: .serif))
-                .foregroundStyle(Color(red: 0.42, green: 0.28, blue: 0.16).opacity(0.55))
-                .offset(y: -0.6)
+                .font(.system(size: 46, weight: .heavy, design: .serif))
+                .foregroundStyle(Color(red: 0.96, green: 0.90, blue: 0.74))
             Text("dig")
-                .font(.system(size: 44, weight: .heavy, design: .serif))
-                .foregroundStyle(Palette.ivory.opacity(0.16))
-                .offset(x: -0.6, y: -1.1)
+                .font(.system(size: 46, weight: .heavy, design: .serif))
+                .foregroundStyle(Color(red: 0.18, green: 0.10, blue: 0.06).opacity(0.35))
+                .offset(y: 0.6)
         }
         .accessibilityHidden(true)
     }
@@ -234,7 +280,7 @@ private struct WoodGrain: View {
                     path.addLine(to: CGPoint(x: x, y: y + wobble))
                     x += 8
                 }
-                context.stroke(path, with: .color(Color.black.opacity(index.isMultiple(of: 2) ? 0.10 : 0.05)), lineWidth: 1)
+                context.stroke(path, with: .color(Color.black.opacity(index.isMultiple(of: 2) ? 0.12 : 0.06)), lineWidth: 1)
             }
         }
         .allowsHitTesting(false)

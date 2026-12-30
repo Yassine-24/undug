@@ -20,9 +20,13 @@ final class AppModel {
     var lastCrateAction: CrateAction?
     var demoMidSwipe = false
     var pendingStudio = false
+    var pendingShareCard = false
     var playbackIsPlaying = false
     var playbackProgress = 0.0
     var playbackTrackID: String?
+    var swipeHintSeen = false
+    var crateHistory: [CrateHistoryEntry] = []
+    var playAllActive = false
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -35,6 +39,8 @@ final class AppModel {
     private var sessionSavedIDs: Set<String> = []
     private var sessionFollowedIDs: Set<String> = []
     private var listenStartedAt: Date?
+    private var digDays: Set<String> = []
+    private var playAllQueue: [String] = []
 
     init(store: LocalStore = LocalStore()) {
         self.store = store
@@ -50,10 +56,40 @@ final class AppModel {
         self.skipCounts = store.loadSkipCounts()
         self.heard = store.loadHeardTrackIDs()
         self.firstListenArtists = store.loadFirstListenArtists()
+        self.swipeHintSeen = store.loadSwipeHintSeen()
+        self.crateHistory = store.loadCrateHistory()
+        self.digDays = store.loadDigDays()
         self.catalog = (try? catalogService.loadCatalog()) ?? CatalogFile(artists: [], tracks: [])
+        playback.onClipFinished = { [weak self] in
+            self?.handleClipFinished()
+        }
+        NowPlayingCenter.shared.configure(
+            play: { [weak self] in self?.resumeFromRemote() },
+            pause: { [weak self] in self?.pauseFromRemote() },
+            toggle: { [weak self] in self?.togglePlayback() }
+        )
         applyLaunchOverrides()
         refreshDailySetIfNeeded()
         applyPresentationOverrides()
+    }
+
+    var shouldShowSwipeHint: Bool {
+        !swipeHintSeen && (dailySet?.currentIndex ?? 0) == 0 && dailySet?.showingExtras != true
+    }
+
+    var diggingStreak: Int {
+        var streak = 0
+        var day = Date()
+        if !digDays.contains(DayKey.make(day)) {
+            guard let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: day) else { return 0 }
+            day = yesterday
+        }
+        while digDays.contains(DayKey.make(day)) {
+            streak += 1
+            guard let previous = Calendar.current.date(byAdding: .day, value: -1, to: day) else { break }
+            day = previous
+        }
+        return streak
     }
 
     var artistsByID: [String: Artist] {
@@ -134,7 +170,8 @@ final class AppModel {
         if let artist, !artist.artwork.isEmpty, MediaLibrary.artwork(named: artist.artwork) != nil {
             return SleeveArt(fill: .image(artist.artwork), seed: artist.id, monogram: monogram, profileStyled: true)
         }
-        return SleeveArt(fill: .placeholder, seed: artist?.id ?? track.id, monogram: monogram, profileStyled: false)
+        let seed = "\(artist?.name ?? "")|\(track.id)"
+        return SleeveArt(fill: .placeholder, seed: seed, monogram: monogram, profileStyled: false)
     }
 
     func profileArt(for artist: Artist) -> SleeveArt {
@@ -142,7 +179,7 @@ final class AppModel {
         if !artist.artwork.isEmpty, MediaLibrary.artwork(named: artist.artwork) != nil {
             return SleeveArt(fill: .image(artist.artwork), seed: artist.id, monogram: monogram, profileStyled: true)
         }
-        return SleeveArt(fill: .placeholder, seed: artist.id, monogram: monogram, profileStyled: false)
+        return SleeveArt(fill: .placeholder, seed: "\(artist.name)|\(artist.id)", monogram: monogram, profileStyled: false)
     }
 
     func preloadCrateArtwork() {
@@ -206,6 +243,7 @@ final class AppModel {
         )
         dailySet = set
         store.saveDailySet(set)
+        rememberCrate(set)
         sessionSavedIDs = []
         sessionFollowedIDs = []
         lastCrateAction = nil
@@ -230,6 +268,7 @@ final class AppModel {
         dailySet.recapSeen = true
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
+        rememberCrate(dailySet)
         showRecap = extras.isEmpty
         lastCrateAction = nil
         analytics.log(AnalyticsName.morePicks, properties: ["count": "\(extras.count)"])
@@ -241,6 +280,23 @@ final class AppModel {
     func preloadCurrentClip() {
         guard let track = currentTrack else { return }
         playback.preload(track: track, url: catalogService.clipURL(for: track))
+        preloadUpcomingClips()
+    }
+
+    func preloadUpcomingClips() {
+        let upcoming = Array(crateStack.dropFirst().prefix(2))
+        for track in upcoming {
+            playback.preload(track: track, url: catalogService.clipURL(for: track))
+        }
+        if playAllActive, let nextID = playAllQueue.first, let track = playableTrack(id: nextID) {
+            playback.preload(track: track, url: catalogService.clipURL(for: track))
+        }
+    }
+
+    func markSwipeHintSeen() {
+        guard !swipeHintSeen else { return }
+        swipeHintSeen = true
+        store.saveSwipeHintSeen(true)
     }
 
     func markCrateOpened() {
@@ -275,6 +331,7 @@ final class AppModel {
             dug: false,
             addedDug: false
         )
+        analytics.log(AnalyticsName.skip, properties: ["trackID": track.id, "artistID": track.artistId])
         Haptics.light()
         advanceCrate()
     }
@@ -300,6 +357,7 @@ final class AppModel {
         guard !isSaved(track) else { return }
         saved.insert(SavedRecord(trackID: track.id, savedAt: Date(), lastRevisitedAt: nil), at: 0)
         sessionSavedIDs.insert(track.id)
+        recordDigDay()
         analytics.log(AnalyticsName.save, properties: ["trackID": track.id, "artistID": track.artistId])
         recordFirstListen(for: track, reason: "save")
         store.saveSaved(saved)
@@ -334,6 +392,7 @@ final class AppModel {
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
         showRecap = false
+        preloadUpcomingClips()
         if let track = currentTrack {
             play(track)
         }
@@ -369,8 +428,10 @@ final class AppModel {
 
     func play(_ track: Track) {
         guard track.status == .approved, !blocked.contains(track.artistId) else { return }
+        playAllActive = false
         playback.play(track: track, url: catalogService.clipURL(for: track))
         syncPlaybackState()
+        publishNowPlaying(for: track)
         listenStartedAt = Date()
         heard[track.id] = Date()
         store.saveHeardTrackIDs(heard)
@@ -380,6 +441,35 @@ final class AppModel {
             "unreleased": track.unreleased ? "true" : "false"
         ])
         markSavedRevisitIfNeeded(track)
+        preloadUpcomingClips()
+    }
+
+    func playAllDug(_ tracks: [Track]) {
+        let ids = tracks.map(\.id)
+        guard let first = ids.first, let track = playableTrack(id: first) else { return }
+        playAllQueue = Array(ids.dropFirst())
+        playAllActive = true
+        playback.play(track: track, url: catalogService.clipURL(for: track))
+        syncPlaybackState()
+        publishNowPlaying(for: track)
+        analytics.log(AnalyticsName.clipStarted, properties: [
+            "trackID": track.id,
+            "artistID": track.artistId,
+            "unreleased": track.unreleased ? "true" : "false"
+        ])
+        preloadUpcomingClips()
+    }
+
+    func artistStats(for artistID: String) -> (follows: Int, tracks: [ArtistTrackStats]) {
+        let events = analytics.events()
+        let follows = events.filter { $0.name == AnalyticsName.follow && $0.properties["artistID"] == artistID }.count
+        let tracks = catalog.tracks.filter { $0.artistId == artistID && $0.status == .approved }.map { track in
+            let digs = events.filter { $0.name == AnalyticsName.save && $0.properties["trackID"] == track.id }.count
+            let skips = events.filter { $0.name == AnalyticsName.skip && $0.properties["trackID"] == track.id }.count
+            let starts = events.filter { $0.name == AnalyticsName.clipStarted && $0.properties["trackID"] == track.id }.count
+            return ArtistTrackStats(trackID: track.id, title: track.title, digs: digs, skips: skips, starts: starts)
+        }
+        return (follows, tracks)
     }
 
     func togglePlayback() {
@@ -404,6 +494,50 @@ final class AppModel {
         playbackIsPlaying = playback.isPlaying
         playbackProgress = playback.progress
         playbackTrackID = playback.currentTrackID
+        if let id = playback.currentTrackID, let track = tracksByID[id] {
+            publishNowPlaying(for: track)
+        }
+    }
+
+    private func publishNowPlaying(for track: Track) {
+        let artist = artist(for: track)?.name ?? "undug"
+        let artName = sleeveArt(for: track).imageName
+        let image = artName.flatMap { MediaLibrary.artwork(named: $0) }
+        NowPlayingCenter.shared.update(
+            title: track.title,
+            artist: artist,
+            duration: playback.duration,
+            elapsed: playback.progress * playback.duration,
+            playing: playback.isPlaying,
+            artwork: image
+        )
+    }
+
+    private func resumeFromRemote() {
+        playback.resume()
+        syncPlaybackState()
+    }
+
+    private func pauseFromRemote() {
+        playback.pause()
+        syncPlaybackState()
+    }
+
+    private func handleClipFinished() {
+        guard playAllActive else { return }
+        guard let nextID = playAllQueue.first else {
+            playAllActive = false
+            return
+        }
+        playAllQueue.removeFirst()
+        guard let track = playableTrack(id: nextID) else {
+            handleClipFinished()
+            return
+        }
+        playback.play(track: track, url: catalogService.clipURL(for: track))
+        syncPlaybackState()
+        publishNowPlaying(for: track)
+        preloadUpcomingClips()
     }
 
     func toggleSave(_ track: Track) {
@@ -539,7 +673,13 @@ final class AppModel {
         skipCounts = [:]
         heard = [:]
         firstListenArtists = []
+        swipeHintSeen = false
+        crateHistory = []
+        digDays = []
+        playAllActive = false
+        playAllQueue = []
         lastCrateAction = nil
+        NowPlayingCenter.shared.clear()
         catalog = (try? catalogService.loadCatalog()) ?? catalog
         showRecap = false
         showCrateOpen = false
@@ -636,6 +776,11 @@ final class AppModel {
             firstListenArtists = []
             submissions = []
             reports = []
+            swipeHintSeen = false
+            crateHistory = []
+            digDays = []
+            playAllActive = false
+            playAllQueue = []
             catalogService.reloadFromDisk()
             catalog = (try? catalogService.loadCatalog()) ?? catalog
         }
@@ -651,6 +796,7 @@ final class AppModel {
                 artistIdentityID: nil
             )
             persistProfile()
+            seedDemoHistoryIfNeeded()
         }
         if args.contains("-undugSeedSaved") {
             let seedIDs = [
@@ -680,6 +826,67 @@ final class AppModel {
             profile.artistIdentityID = "vela-room"
             persistProfile()
             pendingStudio = true
+            seedStudioStatsIfNeeded()
+        }
+        if args.contains("-undugShareCard") {
+            pendingShareCard = true
+        }
+    }
+
+    private func rememberCrate(_ set: DailySet) {
+        var history = crateHistory.filter { $0.dateKey != set.dateKey }
+        history.append(CrateHistoryEntry(dateKey: set.dateKey, trackIDs: set.trackIDs + set.extraTrackIDs))
+        history.sort { $0.dateKey > $1.dateKey }
+        crateHistory = history
+        store.saveCrateHistory(history)
+    }
+
+    private func recordDigDay() {
+        digDays.insert(DayKey.make())
+        store.saveDigDays(digDays)
+    }
+
+    private func seedDemoHistoryIfNeeded() {
+        if digDays.isEmpty {
+            let calendar = Calendar.current
+            for offset in 1...5 {
+                if let day = calendar.date(byAdding: .day, value: -offset, to: Date()) {
+                    digDays.insert(DayKey.make(day))
+                }
+            }
+            store.saveDigDays(digDays)
+        }
+        if crateHistory.filter({ $0.dateKey != DayKey.make() }).isEmpty {
+            let ids = Array(catalog.tracks.prefix(8).map(\.id))
+            let calendar = Calendar.current
+            var history = crateHistory
+            for offset in 1...4 {
+                guard let day = calendar.date(byAdding: .day, value: -offset, to: Date()) else { continue }
+                let key = DayKey.make(day)
+                if history.contains(where: { $0.dateKey == key }) { continue }
+                let rotated = Array(ids.dropFirst(offset) + ids.prefix(offset))
+                history.append(CrateHistoryEntry(dateKey: key, trackIDs: rotated))
+            }
+            history.sort { $0.dateKey > $1.dateKey }
+            crateHistory = history
+            store.saveCrateHistory(history)
+        }
+    }
+
+    private func seedStudioStatsIfNeeded() {
+        guard analytics.events().isEmpty else { return }
+        let tracks = catalog.tracks.filter { $0.artistId == "vela-room" }
+        for (index, track) in tracks.enumerated() {
+            for _ in 0..<(6 - index) {
+                analytics.log(AnalyticsName.save, properties: ["trackID": track.id, "artistID": track.artistId])
+            }
+            for _ in 0..<(2 + index) {
+                analytics.log(AnalyticsName.skip, properties: ["trackID": track.id, "artistID": track.artistId])
+            }
+            analytics.log(AnalyticsName.clipStarted, properties: ["trackID": track.id, "artistID": track.artistId])
+        }
+        for _ in 0..<4 {
+            analytics.log(AnalyticsName.follow, properties: ["artistID": "vela-room"])
         }
     }
 

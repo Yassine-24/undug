@@ -11,27 +11,43 @@ final class PlaybackController {
     var activeSeconds: Double = 0
     var failed = false
     var isPrepared = false
+    var onClipFinished: (() -> Void)?
 
     private let audioQueue = DispatchQueue(label: "app.undug.playback")
     private var player: AVAudioPlayer?
+    private var prepared: [String: PreparedClip] = [:]
     private var progressTimer: DispatchSourceTimer?
     private var lastTick: Date?
     private var generation = 0
     private let intentLock = NSLock()
     private var shouldPlay = false
     private var scrubbing = false
+    private var excerptStart: Double = 0
+    private var clipDuration: Double = 30
+
+    private struct PreparedClip {
+        var player: AVAudioPlayer
+        var start: Double
+        var duration: Double
+    }
 
     init() {}
 
     func preload(track: Track, url: URL?) {
-        if currentTrackID == track.id, isPrepared || wantsPlayback() {
-            return
+        guard let url else { return }
+        let start = max(0, track.excerptStartSeconds)
+        audioQueue.async { [weak self] in
+            guard let self else { return }
+            if self.prepared[track.id] != nil { return }
+            if self.currentTrackID == track.id, self.player != nil { return }
+            guard let clip = self.makePlayer(url: url, start: start) else { return }
+            self.prepared[track.id] = clip
+            self.trimPreparedLocked(keeping: track.id)
         }
-        load(track: track, url: url, startPlaying: false)
     }
 
     func play(track: Track, url: URL?) {
-        if currentTrackID == track.id {
+        if currentTrackID == track.id, player != nil || isPrepared {
             setWantsPlayback(true)
             resume()
             return
@@ -88,8 +104,9 @@ final class PlaybackController {
         self.progress = clamped
         let token = generation
         audioQueue.async { [weak self] in
-            guard let self, let player = self.player, player.duration > 0 else { return }
-            player.currentTime = clamped * player.duration
+            guard let self, let player = self.player else { return }
+            let span = max(0.1, self.clipDuration - self.excerptStart)
+            player.currentTime = self.excerptStart + clamped * span
             DispatchQueue.main.async {
                 guard self.generation == token else { return }
                 self.progress = clamped
@@ -127,34 +144,26 @@ final class PlaybackController {
         progress = 0
         isPlaying = false
         isPrepared = false
+        excerptStart = max(0, track.excerptStartSeconds)
         duration = Double(track.durationSeconds)
+        clipDuration = Double(track.durationSeconds)
         guard let url else {
             failed = true
             setWantsPlayback(false)
             return
         }
+        let start = excerptStart
         audioQueue.async { [weak self] in
             guard let self else { return }
             self.stopPlayerLocked()
             self.activateSession()
-            do {
-                let player = try AVAudioPlayer(contentsOf: url)
-                player.prepareToPlay()
-                self.player = player
-                let shouldStart = self.wantsPlayback()
-                let started = shouldStart ? player.play() : false
-                let length = player.duration > 0 ? player.duration : Double(track.durationSeconds)
-                if started {
-                    self.startProgressTimerLocked()
-                }
-                DispatchQueue.main.async {
-                    guard self.generation == token else { return }
-                    self.duration = length
-                    self.isPrepared = true
-                    self.isPlaying = started && self.wantsPlayback()
-                    self.failed = self.wantsPlayback() && !started
-                }
-            } catch {
+            let clip: PreparedClip?
+            if let cached = self.prepared.removeValue(forKey: track.id) {
+                clip = cached
+            } else {
+                clip = self.makePlayer(url: url, start: start)
+            }
+            guard let clip else {
                 DispatchQueue.main.async {
                     guard self.generation == token else { return }
                     self.failed = true
@@ -162,7 +171,45 @@ final class PlaybackController {
                     self.isPrepared = false
                     self.setWantsPlayback(false)
                 }
+                return
             }
+            self.player = clip.player
+            self.excerptStart = clip.start
+            self.clipDuration = clip.duration
+            let shouldStart = self.wantsPlayback()
+            let started = shouldStart ? clip.player.play() : false
+            let span = max(0.1, clip.duration - clip.start)
+            if started {
+                self.startProgressTimerLocked()
+            }
+            DispatchQueue.main.async {
+                guard self.generation == token else { return }
+                self.duration = span
+                self.isPrepared = true
+                self.isPlaying = started && self.wantsPlayback()
+                self.failed = self.wantsPlayback() && !started
+            }
+        }
+    }
+
+    private func makePlayer(url: URL, start: Double) -> PreparedClip? {
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.prepareToPlay()
+            let length = player.duration > 0 ? player.duration : 30
+            let clamped = min(max(0, start), max(0, length - 1))
+            player.currentTime = clamped
+            return PreparedClip(player: player, start: clamped, duration: length)
+        } catch {
+            return nil
+        }
+    }
+
+    private func trimPreparedLocked(keeping id: String) {
+        if prepared.count <= 3 { return }
+        for key in prepared.keys where key != id {
+            prepared.removeValue(forKey: key)
+            if prepared.count <= 2 { break }
         }
     }
 
@@ -219,6 +266,7 @@ final class PlaybackController {
             if finished {
                 self.isPlaying = false
                 self.setWantsPlayback(false)
+                self.onClipFinished?()
             }
         }
     }
@@ -232,7 +280,8 @@ final class PlaybackController {
     }
 
     private func currentProgressLocked() -> Double {
-        guard let player, player.duration > 0 else { return 0 }
-        return min(1, player.currentTime / player.duration)
+        guard let player else { return 0 }
+        let span = max(0.1, clipDuration - excerptStart)
+        return min(1, max(0, (player.currentTime - excerptStart) / span))
     }
 }

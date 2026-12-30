@@ -319,7 +319,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 2.8
     },
     {
       "id": "mira-vale-second-floor-static",
@@ -343,7 +344,8 @@
         "GB",
         "AU"
       ],
-      "coverArt": "mira-vale-second-floor-static-cover.jpg"
+      "coverArt": "mira-vale-second-floor-static-cover.jpg",
+      "excerptStartSeconds": 0.4
     },
     {
       "id": "northline-night-bus",
@@ -367,7 +369,8 @@
         "GB",
         "AU"
       ],
-      "coverArt": "northline-night-bus-cover.jpg"
+      "coverArt": "northline-night-bus-cover.jpg",
+      "excerptStartSeconds": 2.8
     },
     {
       "id": "northline-cold-open",
@@ -390,7 +393,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 1.6
     },
     {
       "id": "kade-orin-slow-pocket",
@@ -413,7 +417,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 2.0
     },
     {
       "id": "kade-orin-unlisted-demo",
@@ -436,7 +441,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.8
     },
     {
       "id": "sable-circuit-westway",
@@ -459,7 +465,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.8
     },
     {
       "id": "sable-circuit-low-ceiling",
@@ -482,7 +489,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 6.4
     },
     {
       "id": "lumen-grey-after-hours-key",
@@ -507,7 +515,8 @@
         "GB",
         "AU"
       ],
-      "coverArt": "lumen-grey-after-hours-key-cover.jpg"
+      "coverArt": "lumen-grey-after-hours-key-cover.jpg",
+      "excerptStartSeconds": 4.0
     },
     {
       "id": "lumen-grey-hold-the-note",
@@ -530,7 +539,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 1.2
     },
     {
       "id": "ada-sol-open-window",
@@ -554,7 +564,8 @@
         "GB",
         "AU"
       ],
-      "coverArt": "ada-sol-open-window-cover.jpg"
+      "coverArt": "ada-sol-open-window-cover.jpg",
+      "excerptStartSeconds": 1.2
     },
     {
       "id": "ada-sol-bright-room",
@@ -577,7 +588,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.0
     },
     {
       "id": "velvet-pier-muted-gold",
@@ -600,7 +612,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.8
     },
     {
       "id": "velvet-pier-pier-light",
@@ -623,7 +636,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 8.0
     },
     {
       "id": "nia-rowe-quiet-floor",
@@ -646,7 +660,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 3.2
     },
     {
       "id": "nia-rowe-first-take",
@@ -669,7 +684,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 5.6
     },
     {
       "id": "paper-lantern-tape-hiss",
@@ -693,7 +709,8 @@
         "GB",
         "AU"
       ],
-      "coverArt": "paper-lantern-tape-hiss-cover.jpg"
+      "coverArt": "paper-lantern-tape-hiss-cover.jpg",
+      "excerptStartSeconds": 5.2
     },
     {
       "id": "paper-lantern-off-grid",
@@ -716,7 +733,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.8
     },
     {
       "id": "soft-static-room-tone",
@@ -739,7 +757,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 8.4
     },
     {
       "id": "soft-static-spoken-loop",
@@ -762,7 +781,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 8.0
     },
     {
       "id": "elm-radio-wide-pad",
@@ -786,7 +806,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 3.2
     },
     {
       "id": "elm-radio-signal-fade",
@@ -809,7 +830,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 8.4
     },
     {
       "id": "rio-paloma-brushed-snare",
@@ -832,7 +854,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 5.2
     },
     {
       "id": "rio-paloma-unheard-reel",
@@ -855,7 +878,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.4
     },
     {
       "id": "night-orchard-filter-sweep",
@@ -878,7 +902,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 6.8
     },
     {
       "id": "night-orchard-afterclub",
@@ -901,7 +926,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 5.6
     },
     {
       "id": "halo-drift-air-topline",
@@ -924,7 +950,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 1.2
     },
     {
       "id": "halo-drift-house-sketch",
@@ -947,7 +974,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 7.2
     },
     {
       "id": "bass-meridian-clipped-kick",
@@ -970,7 +998,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 2.0
     },
     {
       "id": "bass-meridian-floor-two",
@@ -993,7 +1022,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.8
     },
     {
       "id": "vela-room-small-room",
@@ -1016,7 +1046,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.4
     },
     {
       "id": "vela-room-first-crowd",
@@ -1039,7 +1070,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 5.2
     },
     {
       "id": "marrow-tide-humid-drums",
@@ -1062,7 +1094,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.0
     },
     {
       "id": "marrow-tide-tide-verse",
@@ -1085,7 +1118,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.0
     },
     {
       "id": "glass-frequency-club-slip",
@@ -1108,7 +1142,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 1.6
     },
     {
       "id": "glass-frequency-thin-vocal",
@@ -1131,7 +1166,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.4
     },
     {
       "id": "copper-hour-unhurried",
@@ -1155,7 +1191,8 @@
         "GB",
         "AU"
       ],
-      "coverArt": "copper-hour-unhurried-cover.jpg"
+      "coverArt": "copper-hour-unhurried-cover.jpg",
+      "excerptStartSeconds": 8.0
     },
     {
       "id": "copper-hour-copper-demo",
@@ -1178,7 +1215,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.0
     },
     {
       "id": "june-harbor-open-space",
@@ -1201,7 +1239,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 8.8
     },
     {
       "id": "june-harbor-warm-hook",
@@ -1224,7 +1263,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 9.2
     },
     {
       "id": "red-ledger-short-line",
@@ -1247,7 +1287,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 4.8
     },
     {
       "id": "red-ledger-dry-drum",
@@ -1270,7 +1311,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 1.2
     },
     {
       "id": "opal-circuit-pulse-noise",
@@ -1293,7 +1335,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 8.8
     },
     {
       "id": "opal-circuit-thin-signal",
@@ -1316,7 +1359,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.0
     },
     {
       "id": "silver-interval-close-harmony",
@@ -1339,7 +1383,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.8
     },
     {
       "id": "silver-interval-unreleased-interval",
@@ -1362,7 +1407,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 2.0
     },
     {
       "id": "low-atlas-heavy-low",
@@ -1385,7 +1431,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 0.8
     },
     {
       "id": "low-atlas-sparse-rhyme",
@@ -1408,7 +1455,8 @@
         "CA",
         "GB",
         "AU"
-      ]
+      ],
+      "excerptStartSeconds": 6.0
     }
   ]
 }

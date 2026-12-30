@@ -180,7 +180,8 @@ final class MockCatalogService: CatalogServing {
             durationSeconds: 30,
             status: .approved,
             territories: ["US", "CA", "GB", "AU"],
-            coverArt: submission.artworkFileName.isEmpty ? nil : submission.artworkFileName
+            coverArt: submission.artworkFileName.isEmpty ? nil : submission.artworkFileName,
+            excerptStartSeconds: submission.excerptStartSeconds
         )
         tracks.removeAll { $0.id == track.id }
         tracks.append(track)

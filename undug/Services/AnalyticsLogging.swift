@@ -39,6 +39,7 @@ enum AnalyticsName {
     static let firstListen = "first_listen"
     static let save = "save"
     static let unsave = "unsave"
+    static let skip = "skip"
     static let follow = "follow"
     static let unfollow = "unfollow"
     static let savedRevisit = "saved_revisit_within_7_days"
