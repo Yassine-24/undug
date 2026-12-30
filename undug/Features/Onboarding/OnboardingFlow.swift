@@ -35,7 +35,7 @@ struct OnboardingFlow: View {
             Text("Dig deeper.")
                 .font(.title2.weight(.medium))
                 .foregroundStyle(Palette.charcoal)
-            Text("A daily crate of emerging independent music. Save what you want to hear again.")
+            Text("A daily crate of emerging independent music. Dig what you want to hear again.")
                 .font(.body)
                 .foregroundStyle(Palette.charcoal.opacity(0.72))
                 .multilineTextAlignment(.center)

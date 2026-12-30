@@ -13,9 +13,12 @@ final class AppModel {
     var submissions: [Submission]
     var reports: [ContentReport]
     var showRecap = false
+    var showCrateOpen = false
     var selectedTab: AppTab = .today
     var pendingArtistID: String?
     var lastError: String?
+    var lastCrateAction: CrateAction?
+    var demoMidSwipe = false
     var playbackIsPlaying = false
     var playbackProgress = 0.0
     var playbackTrackID: String?
@@ -49,6 +52,7 @@ final class AppModel {
         self.catalog = (try? catalogService.loadCatalog()) ?? CatalogFile(artists: [], tracks: [])
         applyLaunchOverrides()
         refreshDailySetIfNeeded()
+        applyPresentationOverrides()
     }
 
     var artistsByID: [String: Artist] {
@@ -78,10 +82,40 @@ final class AppModel {
         saved.compactMap { playableTrack(id: $0.trackID) }
     }
 
+    var dugTracks: [Track] { savedTracks }
+
+    var recordsLeft: Int {
+        guard let dailySet else { return 0 }
+        return max(0, dailySet.activeIDs.count - dailySet.currentIndex)
+    }
+
+    var crateStack: [Track] {
+        guard let dailySet else { return [] }
+        let ids = dailySet.activeIDs
+        guard dailySet.currentIndex < ids.count else { return [] }
+        return ids[dailySet.currentIndex...].prefix(3).compactMap(playableTrack)
+    }
+
+    var dugThisMonthCount: Int {
+        let calendar = Calendar.current
+        return saved.filter { calendar.isDate($0.savedAt, equalTo: Date(), toGranularity: .month) }.count
+    }
+
+    var finishedCrateCount: Int {
+        guard let dailySet else { return 0 }
+        return dailySet.showingExtras ? dailySet.extraTrackIDs.count : dailySet.trackIDs.count
+    }
+
+    var dugInFinishedCrateCount: Int {
+        guard let dailySet else { return 0 }
+        let ids = Set(dailySet.showingExtras ? dailySet.extraTrackIDs : dailySet.trackIDs)
+        return saved.filter { ids.contains($0.trackID) }.count
+    }
+
     var remainingSupplyNote: String? {
         let remaining = RankingEngine.suitableTracks(rankingInput(count: 20, excludingToday: true)).count
         if remaining == 0 {
-            return "Today’s crate is thin. Replay Saved while the next set is prepared."
+            return "Today’s crate is thin. Replay Dug while the next set is prepared."
         }
         return nil
     }
@@ -139,7 +173,9 @@ final class AppModel {
         store.saveDailySet(set)
         sessionSavedIDs = []
         sessionFollowedIDs = []
+        lastCrateAction = nil
         showRecap = picks.isEmpty
+        showCrateOpen = !picks.isEmpty && store.loadCrateOpenedDay() != today
     }
 
     func requestMorePicks() {
@@ -160,7 +196,109 @@ final class AppModel {
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
         showRecap = extras.isEmpty
+        lastCrateAction = nil
         analytics.log(AnalyticsName.morePicks, properties: ["count": "\(extras.count)"])
+        if let track = currentTrack {
+            play(track)
+        }
+    }
+
+    func preloadCurrentClip() {
+        guard let track = currentTrack else { return }
+        playback.preload(track: track, url: catalogService.clipURL(for: track))
+    }
+
+    func markCrateOpened() {
+        store.saveCrateOpenedDay(DayKey.make())
+        showCrateOpen = false
+    }
+
+    func digCurrent() {
+        guard let track = currentTrack, let dailySet else { return }
+        let added = !isSaved(track)
+        if added {
+            dig(track)
+        }
+        lastCrateAction = CrateAction(
+            trackID: track.id,
+            index: dailySet.currentIndex,
+            showingExtras: dailySet.showingExtras,
+            dug: true,
+            addedDug: added
+        )
+        Haptics.light()
+        advanceCrate()
+    }
+
+    func skipCurrent() {
+        guard let track = currentTrack, let dailySet else { return }
+        recordSkipIfNeeded()
+        lastCrateAction = CrateAction(
+            trackID: track.id,
+            index: dailySet.currentIndex,
+            showingExtras: dailySet.showingExtras,
+            dug: false,
+            addedDug: false
+        )
+        Haptics.light()
+        advanceCrate()
+    }
+
+    func undoLastCrateAction() {
+        guard let action = lastCrateAction, var dailySet else { return }
+        dailySet.showingExtras = action.showingExtras
+        dailySet.currentIndex = action.index
+        dailySet.recapSeen = false
+        self.dailySet = dailySet
+        store.saveDailySet(dailySet)
+        showRecap = false
+        if action.addedDug, let track = tracksByID[action.trackID] {
+            undug(track)
+        }
+        lastCrateAction = nil
+        if let track = currentTrack {
+            play(track)
+        }
+    }
+
+    func dig(_ track: Track) {
+        guard !isSaved(track) else { return }
+        saved.insert(SavedRecord(trackID: track.id, savedAt: Date(), lastRevisitedAt: nil), at: 0)
+        sessionSavedIDs.insert(track.id)
+        analytics.log(AnalyticsName.save, properties: ["trackID": track.id, "artistID": track.artistId])
+        recordFirstListen(for: track, reason: "save")
+        store.saveSaved(saved)
+    }
+
+    func undug(_ track: Track) {
+        guard let index = saved.firstIndex(where: { $0.trackID == track.id }) else { return }
+        saved.remove(at: index)
+        analytics.log(AnalyticsName.unsave, properties: ["trackID": track.id])
+        store.saveSaved(saved)
+    }
+
+    func seekPlayback(to progress: Double) {
+        playback.seek(to: progress)
+        syncPlaybackState()
+    }
+
+    private func advanceCrate() {
+        guard var dailySet else { return }
+        let ids = dailySet.activeIDs
+        let next = dailySet.currentIndex + 1
+        if next >= ids.count {
+            playback.pause()
+            showRecap = true
+            dailySet.recapSeen = true
+            self.dailySet = dailySet
+            store.saveDailySet(dailySet)
+            analytics.log(AnalyticsName.recapViewed, properties: ["date": dailySet.dateKey])
+            return
+        }
+        dailySet.currentIndex = next
+        self.dailySet = dailySet
+        store.saveDailySet(dailySet)
+        showRecap = false
         if let track = currentTrack {
             play(track)
         }
@@ -234,17 +372,12 @@ final class AppModel {
     }
 
     func toggleSave(_ track: Track) {
-        if let index = saved.firstIndex(where: { $0.trackID == track.id }) {
-            saved.remove(at: index)
-            analytics.log(AnalyticsName.unsave, properties: ["trackID": track.id])
+        if isSaved(track) {
+            undug(track)
         } else {
-            saved.insert(SavedRecord(trackID: track.id, savedAt: Date(), lastRevisitedAt: nil), at: 0)
-            sessionSavedIDs.insert(track.id)
-            analytics.log(AnalyticsName.save, properties: ["trackID": track.id, "artistID": track.artistId])
-            recordFirstListen(for: track, reason: "save")
+            dig(track)
             Haptics.success()
         }
-        store.saveSaved(saved)
     }
 
     func isSaved(_ track: Track) -> Bool {
@@ -371,8 +504,10 @@ final class AppModel {
         skipCounts = [:]
         heard = [:]
         firstListenArtists = []
+        lastCrateAction = nil
         catalog = (try? catalogService.loadCatalog()) ?? catalog
         showRecap = false
+        showCrateOpen = false
     }
 
     func todaysSavedTracks() -> [Track] {
@@ -476,13 +611,20 @@ final class AppModel {
             persistProfile()
         }
         if args.contains("-undugSeedSaved") {
-            let seedIDs = ["mira-vale-porch-light-cipher", "lumen-grey-after-hours-key", "june-harbor-open-space"]
+            let seedIDs = [
+                "mira-vale-porch-light-cipher",
+                "lumen-grey-after-hours-key",
+                "june-harbor-open-space",
+                "copper-hour-unhurried",
+                "night-orchard-afterclub",
+                "paper-lantern-tape-hiss"
+            ]
             saved = seedIDs.map { SavedRecord(trackID: $0, savedAt: Date().addingTimeInterval(-3600), lastRevisitedAt: nil) }
             store.saveSaved(saved)
         }
         if let index = args.firstIndex(of: "-undugTab"), args.indices.contains(index + 1) {
             switch args[index + 1] {
-            case "saved": selectedTab = .saved
+            case "saved", "dug", "liked": selectedTab = .dug
             default: selectedTab = .today
             }
         }
@@ -490,9 +632,33 @@ final class AppModel {
             pendingArtistID = args[index + 1]
         }
     }
+
+    private func applyPresentationOverrides() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-undugSkipCrateOpen") {
+            store.saveCrateOpenedDay(DayKey.make())
+            showCrateOpen = false
+        }
+        if args.contains("-undugForceCrateOpen") {
+            showCrateOpen = currentTrack != nil
+        }
+        if args.contains("-undugShowRecap"), var dailySet {
+            dailySet.currentIndex = dailySet.activeIDs.count
+            dailySet.recapSeen = true
+            self.dailySet = dailySet
+            store.saveDailySet(dailySet)
+            showRecap = true
+            showCrateOpen = false
+        }
+        if args.contains("-undugMidSwipe") {
+            demoMidSwipe = true
+            showCrateOpen = false
+            store.saveCrateOpenedDay(DayKey.make())
+        }
+    }
 }
 
 enum AppTab: Hashable {
     case today
-    case saved
+    case dug
 }

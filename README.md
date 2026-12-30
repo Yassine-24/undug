@@ -2,7 +2,7 @@
 
 Native SwiftUI iOS app for discovering emerging independent musicians. Dig deeper.
 
-This repository holds the pilot MVP: a listener crate, a local ranking engine, invited artist submission, and a reviewer queue. The app runs entirely on sample data. No backend keys are required.
+This repository holds the pilot MVP: a daily listener crate, a Dug crate of kept records, a local ranking engine, invited artist submission, and a reviewer queue. The app runs entirely on sample data. No backend keys are required.
 
 ## Open the project
 
@@ -31,13 +31,13 @@ python3 Scripts/generate_sample_media.py
 
 - SwiftUI, iOS 17+
 - `CatalogServing` plus `MockCatalogService` so a hosted database can replace the local sample later
-- Daily ranking uses genres, tags, saves, follows, and revisits. No paid model.
+- Daily ranking uses genres, tags, dug records, follows, and revisits. No paid model.
 - About 20% of each crate is reserved for lower-exposure artists who match the listener
 - Teen behavioral personalization is off by default
 - Analytics stay on device behind `AnalyticsLogging`
 
 ## Pilot metrics logged locally
 
-- First listen after 10 seconds of active play, or an earlier save or follow
-- Saved-track revisits within 7 days
-- Follows, saves, more-picks requests, reports, and takedowns
+- First listen after 10 seconds of active play, or an earlier dig or follow
+- Dug-track revisits within 7 days
+- Follows, digs, more-picks requests, reports, and takedowns

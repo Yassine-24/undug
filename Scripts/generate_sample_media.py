@@ -11,6 +11,7 @@ import json
 import math
 import os
 import struct
+import sys
 import subprocess
 import wave
 from pathlib import Path
@@ -172,50 +173,102 @@ def process_brand() -> None:
     light.save(ASSETS / "WordmarkLight.imageset" / "WordmarkLight.png", "PNG")
 
 
-def sleeve_palette(index: int) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+def sleeve_palette(index: int) -> list[tuple[int, int, int]]:
     palettes = [
-        ((23, 25, 23), (200, 240, 74), (245, 241, 232)),
-        ((36, 28, 24), (232, 168, 92), (245, 241, 232)),
-        ((18, 32, 36), (120, 196, 188), (245, 241, 232)),
-        ((32, 22, 34), (214, 132, 168), (245, 241, 232)),
-        ((28, 30, 22), (200, 240, 74), (214, 206, 186)),
-        ((20, 24, 38), (156, 176, 232), (245, 241, 232)),
-        ((34, 24, 20), (232, 112, 84), (245, 241, 232)),
-        ((22, 34, 28), (168, 212, 140), (245, 241, 232)),
+        [(18, 28, 32), (28, 92, 98), (214, 112, 62), (236, 196, 142)],
+        [(28, 22, 18), (168, 72, 42), (232, 164, 78), (92, 48, 36)],
+        [(16, 24, 28), (46, 122, 118), (232, 214, 176), (18, 64, 72)],
+        [(26, 18, 28), (168, 64, 112), (72, 168, 164), (232, 196, 168)],
+        [(22, 26, 18), (86, 112, 48), (214, 168, 72), (48, 64, 36)],
+        [(16, 20, 34), (64, 92, 168), (214, 122, 86), (186, 206, 232)],
+        [(30, 20, 18), (196, 78, 52), (232, 186, 96), (72, 36, 32)],
+        [(18, 28, 24), (52, 128, 96), (214, 196, 120), (28, 72, 64)],
+        [(24, 20, 16), (48, 86, 92), (208, 96, 58), (232, 214, 186)],
+        [(20, 18, 28), (92, 64, 148), (214, 148, 86), (48, 36, 72)],
+        [(18, 26, 22), (196, 92, 64), (64, 132, 112), (232, 208, 164)],
+        [(22, 24, 18), (168, 148, 64), (72, 96, 64), (228, 216, 176)],
     ]
     return palettes[index % len(palettes)]
 
 
+def _ribbon(draw: ImageDraw.ImageDraw, size: int, rng: np.random.Generator, color: tuple[int, int, int], width: float, phase: float) -> None:
+    points_top = []
+    points_bot = []
+    amp = float(rng.uniform(0.08, 0.18))
+    freq = float(rng.uniform(1.1, 2.4))
+    tilt = float(rng.uniform(-0.35, 0.35))
+    y0 = float(rng.uniform(0.18, 0.82))
+    for step in range(28):
+        t = step / 27
+        x = t * size
+        y = (y0 + tilt * (t - 0.5) + amp * math.sin((t * freq + phase) * math.pi * 2)) * size
+        points_top.append((x, y - width * size))
+        points_bot.append((x, y + width * size))
+    draw.polygon(points_top + points_bot[::-1], fill=color)
+
+
 def draw_artwork(artist: dict, index: int, path: Path) -> None:
-    size = 900
-    bg, accent, ink = sleeve_palette(index)
-    img = Image.new("RGB", (size, size), bg)
+    """Abstract sleeve art. Text and the vinyl are drawn by the app, not baked in."""
+    size = 1200
+    rng = np.random.default_rng(index * 97 + 11)
+    colors = sleeve_palette(index)
+    bg, deep, accent, light = colors
+    yy, xx = np.mgrid[0:size, 0:size]
+    nx = xx / size
+    ny = yy / size
+    field = np.zeros((size, size, 3), dtype=np.float32)
+    field[:] = np.array(bg, dtype=np.float32)
+    wash = np.clip(0.35 + 0.65 * (0.55 * nx + 0.45 * (1 - ny)), 0, 1)
+    field = field * (1 - 0.55 * wash[..., None]) + np.array(deep, dtype=np.float32) * (0.55 * wash[..., None])
+    img = Image.fromarray(np.clip(field, 0, 255).astype(np.uint8), mode="RGB")
     draw = ImageDraw.Draw(img, "RGBA")
 
-    # Vinyl suggestion in the corner.
-    cx, cy, r = 640, 250, 210
-    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(12, 13, 12, 255))
-    draw.ellipse((cx - 78, cy - 78, cx + 78, cy + 78), fill=accent + (255,))
-    draw.ellipse((cx - 16, cy - 16, cx + 16, cy + 16), fill=bg + (255,))
-    for ring in (120, 155, 188):
-        draw.ellipse((cx - ring, cy - ring, cx + ring, cy + ring), outline=(245, 241, 232, 70), width=3)
-
-    # Geometric blocks unique to the artist index.
-    draw.rectangle((0, 0, 28, size), fill=accent)
-    draw.rectangle((56, 620, 420, 628), fill=accent)
-    if index % 2 == 0:
-        draw.polygon([(56, 80), (280, 80), (56, 300)], fill=accent + (40,))
+    mode = index % 4
+    if artist.get("id") == "copper-hour":
+        mode = 0
+        bg, deep, accent, light = (16, 28, 32), (22, 78, 84), (206, 104, 52), (232, 176, 112)
+        field[:] = np.array(bg, dtype=np.float32)
+        wash = np.clip(0.25 + 0.75 * nx, 0, 1)
+        field = field * (1 - 0.7 * wash[..., None]) + np.array(accent, dtype=np.float32) * (0.55 * wash[..., None])
+        img = Image.fromarray(np.clip(field, 0, 255).astype(np.uint8), mode="RGB")
+        draw = ImageDraw.Draw(img, "RGBA")
+    if mode == 0:
+        _ribbon(draw, size, rng, accent + (235,), 0.16, 0.1 * index)
+        _ribbon(draw, size, rng, light + (210,), 0.07, 0.4 + 0.07 * index)
+        _ribbon(draw, size, rng, deep + (180,), 0.11, 0.8)
+    elif mode == 1:
+        for i in range(4):
+            cx = float(rng.uniform(0.15, 0.85)) * size
+            cy = float(rng.uniform(0.12, 0.88)) * size
+            rx = float(rng.uniform(0.22, 0.48)) * size
+            ry = float(rng.uniform(0.18, 0.42)) * size
+            color = (accent if i % 2 == 0 else light) + (220,)
+            draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=color)
+        _ribbon(draw, size, rng, deep + (200,), 0.08, 0.25 * index)
+    elif mode == 2:
+        _ribbon(draw, size, rng, accent + (230,), 0.13, 0.2 * index)
+        _ribbon(draw, size, rng, light + (200,), 0.06, 0.55 + 0.1 * index)
+        _ribbon(draw, size, rng, deep + (190,), 0.1, 0.9)
+        cx = float(rng.uniform(0.55, 0.82)) * size
+        cy = float(rng.uniform(0.18, 0.42)) * size
+        r = float(rng.uniform(0.1, 0.18)) * size
+        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=light + (210,))
     else:
-        draw.rectangle((56, 80, 240, 240), outline=accent, width=6)
+        _ribbon(draw, size, rng, accent + (230,), 0.2, 0.15 * index)
+        for i in range(3):
+            cx = float(rng.uniform(0.2, 0.8)) * size
+            cy = float(rng.uniform(0.2, 0.8)) * size
+            r = float(rng.uniform(0.08, 0.18)) * size
+            draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=light + (230,), width=int(0.018 * size))
+        _ribbon(draw, size, rng, light + (190,), 0.05, 0.55)
 
-    initials = "".join(part[0] for part in artist["name"].replace("&", " ").split() if part)[:2].upper()
-    draw.text((56, 300), initials, font=font(148, bold=True), fill=ink)
-    draw.text((56, 660), artist["name"], font=font(42, bold=True), fill=ink)
-    draw.text((56, 720), artist["genres"][0].upper(), font=font(24), fill=accent)
-    draw.text((56, 820), "undug  ·  placeholder sleeve", font=font(20), fill=(ink[0], ink[1], ink[2], 160))
-
-    img = img.filter(ImageFilter.SMOOTH)
-    img.save(path, "PNG")
+    img = img.filter(ImageFilter.GaussianBlur(radius=1.1))
+    arr = np.asarray(img).astype(np.float32)
+    vignette = np.clip(1.12 - 0.7 * ((nx - 0.5) ** 2 + (ny - 0.46) ** 2) * 1.8, 0.62, 1.0)
+    arr *= vignette[..., None]
+    grain = rng.normal(0, 4.0, arr.shape)
+    arr = np.clip(arr + grain, 0, 255).astype(np.uint8)
+    Image.fromarray(arr, mode="RGB").save(path, "JPEG", quality=90, optimize=True, progressive=True)
 
 
 def midi(n: float) -> float:
@@ -323,7 +376,7 @@ def write_catalog() -> None:
         artists.append(
             {
                 **artist,
-                "artwork": f"{artist['id']}.png",
+                "artwork": f"{artist['id']}.jpg",
             }
         )
 
@@ -354,13 +407,19 @@ def write_catalog() -> None:
 
 
 def main() -> None:
+    artwork_only = "--artwork-only" in sys.argv
     ARTWORK.mkdir(parents=True, exist_ok=True)
     CLIPS.mkdir(parents=True, exist_ok=True)
-    process_brand()
-    write_catalog()
+    if not artwork_only:
+        process_brand()
+        write_catalog()
 
     for index, artist in enumerate(ARTISTS):
-        draw_artwork(artist, index, ARTWORK / f"{artist['id']}.png")
+        draw_artwork(artist, index, ARTWORK / f"{artist['id']}.jpg")
+
+    if artwork_only:
+        print("artwork done")
+        return
 
     catalog = json.loads(CATALOG.read_text())
     for index, track in enumerate(catalog["tracks"]):

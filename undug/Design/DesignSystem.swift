@@ -41,6 +41,17 @@ struct UndugBackground: View {
     }
 }
 
+extension View {
+    @ViewBuilder
+    func undugGlass<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
 struct PrimaryButton: View {
     var title: String
     var filled: Bool = true

@@ -62,7 +62,7 @@ struct ReviewQueueView: View {
             }
 
             Section("Takedown") {
-                Text("Removing a track stops it from Today, Saved, profiles, and playback in this local pilot.")
+                Text("Removing a track stops it from Today, Dug, profiles, and playback in this local pilot.")
                     .font(.footnote)
                 ForEach(model.catalog.tracks.filter { $0.status == .approved }.prefix(12)) { track in
                     HStack {

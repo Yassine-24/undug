@@ -15,7 +15,7 @@ struct ArtistStudioView: View {
     @State private var samples = "None"
     @State private var rights = false
     @State private var clipName = "vela-room-small-room.m4a"
-    @State private var artworkName = "vela-room.png"
+    @State private var artworkName = "vela-room.jpg"
     @State private var releaseTrackID = ""
     @State private var releaseURL = ""
     @State private var message: String?
@@ -42,9 +42,9 @@ struct ArtistStudioView: View {
                     Text("Porch Light Cipher").tag("mira-vale-porch-light-cipher.m4a")
                 }
                 Picker("Placeholder artwork", selection: $artworkName) {
-                    Text("Vela Room sleeve").tag("vela-room.png")
-                    Text("Mira Vale sleeve").tag("mira-vale.png")
-                    Text("Night Orchard sleeve").tag("night-orchard.png")
+                    Text("Vela Room sleeve").tag("vela-room.jpg")
+                    Text("Mira Vale sleeve").tag("mira-vale.jpg")
+                    Text("Night Orchard sleeve").tag("night-orchard.jpg")
                 }
             }
 

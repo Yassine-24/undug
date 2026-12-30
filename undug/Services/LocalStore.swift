@@ -21,6 +21,7 @@ final class LocalStore {
         static let analytics = "undug.analytics"
         static let firstListens = "undug.firstListens"
         static let heard = "undug.heard"
+        static let crateOpened = "undug.crateOpened"
     }
 
     func loadProfile() -> ListenerProfile {
@@ -143,11 +144,19 @@ final class LocalStore {
         encode(map, key: Key.heard)
     }
 
+    func loadCrateOpenedDay() -> String? {
+        defaults.string(forKey: Key.crateOpened)
+    }
+
+    func saveCrateOpenedDay(_ day: String) {
+        defaults.set(day, forKey: Key.crateOpened)
+    }
+
     func resetAll() {
         [
             Key.profile, Key.saved, Key.follows, Key.blocked, Key.daily, Key.listens,
             Key.skips, Key.submissions, Key.reports, Key.hidden, Key.publishedTracks,
-            Key.publishedArtists, Key.analytics, Key.firstListens, Key.heard
+            Key.publishedArtists, Key.analytics, Key.firstListens, Key.heard, Key.crateOpened
         ].forEach { defaults.removeObject(forKey: $0) }
     }
 

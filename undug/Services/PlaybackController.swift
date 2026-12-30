@@ -10,6 +10,7 @@ final class PlaybackController {
     var duration: Double = 30
     var activeSeconds: Double = 0
     var failed = false
+    var isPrepared = false
 
     private let audioQueue = DispatchQueue(label: "app.undug.playback")
     private var player: AVAudioPlayer?
@@ -18,55 +19,24 @@ final class PlaybackController {
     private var generation = 0
     private let intentLock = NSLock()
     private var shouldPlay = false
+    private var scrubbing = false
 
     init() {}
 
+    func preload(track: Track, url: URL?) {
+        if currentTrackID == track.id, isPrepared || wantsPlayback() {
+            return
+        }
+        load(track: track, url: url, startPlaying: false)
+    }
+
     func play(track: Track, url: URL?) {
         if currentTrackID == track.id {
+            setWantsPlayback(true)
             resume()
             return
         }
-        generation += 1
-        let token = generation
-        setWantsPlayback(true)
-        currentTrackID = track.id
-        failed = false
-        activeSeconds = 0
-        progress = 0
-        isPlaying = false
-        duration = Double(track.durationSeconds)
-        guard let url else {
-            failed = true
-            setWantsPlayback(false)
-            return
-        }
-        audioQueue.async { [weak self] in
-            guard let self else { return }
-            self.stopPlayerLocked()
-            self.activateSession()
-            do {
-                let player = try AVAudioPlayer(contentsOf: url)
-                self.player = player
-                let started = self.wantsPlayback() ? player.play() : false
-                let length = player.duration > 0 ? player.duration : Double(track.durationSeconds)
-                if started {
-                    self.startProgressTimerLocked()
-                }
-                DispatchQueue.main.async {
-                    guard self.generation == token else { return }
-                    self.duration = length
-                    self.isPlaying = started && self.wantsPlayback()
-                    self.failed = self.wantsPlayback() && !started
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    guard self.generation == token else { return }
-                    self.failed = true
-                    self.isPlaying = false
-                    self.setWantsPlayback(false)
-                }
-            }
-        }
+        load(track: track, url: url, startPlaying: true)
     }
 
     func toggle() {
@@ -86,7 +56,9 @@ final class PlaybackController {
             self.player?.pause()
             let value = self.currentProgressLocked()
             DispatchQueue.main.async {
-                self.progress = value
+                if !self.scrubbing {
+                    self.progress = value
+                }
             }
         }
     }
@@ -98,6 +70,7 @@ final class PlaybackController {
         audioQueue.async { [weak self] in
             guard let self else { return }
             guard let player = self.player else { return }
+            guard self.wantsPlayback() else { return }
             let started = player.play()
             if started {
                 self.startProgressTimerLocked()
@@ -105,14 +78,34 @@ final class PlaybackController {
             DispatchQueue.main.async {
                 guard self.generation == token else { return }
                 self.isPlaying = started && self.wantsPlayback()
+                self.isPrepared = true
             }
         }
+    }
+
+    func seek(to progress: Double) {
+        let clamped = min(1, max(0, progress))
+        self.progress = clamped
+        let token = generation
+        audioQueue.async { [weak self] in
+            guard let self, let player = self.player, player.duration > 0 else { return }
+            player.currentTime = clamped * player.duration
+            DispatchQueue.main.async {
+                guard self.generation == token else { return }
+                self.progress = clamped
+            }
+        }
+    }
+
+    func setScrubbing(_ active: Bool) {
+        scrubbing = active
     }
 
     func stop(resetProgress: Bool) {
         generation += 1
         setWantsPlayback(false)
         isPlaying = false
+        isPrepared = false
         lastTick = nil
         audioQueue.async { [weak self] in
             self?.stopPlayerLocked()
@@ -121,6 +114,55 @@ final class PlaybackController {
             progress = 0
             activeSeconds = 0
             currentTrackID = nil
+        }
+    }
+
+    private func load(track: Track, url: URL?, startPlaying: Bool) {
+        generation += 1
+        let token = generation
+        setWantsPlayback(startPlaying)
+        currentTrackID = track.id
+        failed = false
+        activeSeconds = 0
+        progress = 0
+        isPlaying = false
+        isPrepared = false
+        duration = Double(track.durationSeconds)
+        guard let url else {
+            failed = true
+            setWantsPlayback(false)
+            return
+        }
+        audioQueue.async { [weak self] in
+            guard let self else { return }
+            self.stopPlayerLocked()
+            self.activateSession()
+            do {
+                let player = try AVAudioPlayer(contentsOf: url)
+                player.prepareToPlay()
+                self.player = player
+                let shouldStart = self.wantsPlayback()
+                let started = shouldStart ? player.play() : false
+                let length = player.duration > 0 ? player.duration : Double(track.durationSeconds)
+                if started {
+                    self.startProgressTimerLocked()
+                }
+                DispatchQueue.main.async {
+                    guard self.generation == token else { return }
+                    self.duration = length
+                    self.isPrepared = true
+                    self.isPlaying = started && self.wantsPlayback()
+                    self.failed = self.wantsPlayback() && !started
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard self.generation == token else { return }
+                    self.failed = true
+                    self.isPlaying = false
+                    self.isPrepared = false
+                    self.setWantsPlayback(false)
+                }
+            }
         }
     }
 
@@ -168,7 +210,9 @@ final class PlaybackController {
             progressTimer = nil
         }
         DispatchQueue.main.async {
-            self.progress = finished ? 1 : nextProgress
+            if !self.scrubbing {
+                self.progress = finished ? 1 : nextProgress
+            }
             if added > 0 {
                 self.activeSeconds += added
             }

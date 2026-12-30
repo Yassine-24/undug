@@ -117,6 +117,14 @@ struct Track: Identifiable, Codable, Hashable {
         [Genre.parse(primaryGenre), Genre.parse(secondaryGenre)].compactMap { $0 }
     }
 
+    var crateGenreLabel: String {
+        switch primaryGenre {
+        case "alternative hip-hop": return "Alt hip-hop"
+        case "rap": return "Rap"
+        default: return primaryGenre
+        }
+    }
+
     var isReleased: Bool {
         !unreleased && releaseURL != nil
     }
@@ -165,6 +173,14 @@ struct DailySet: Codable, Equatable {
     var recapSeen: Bool
 
     var activeIDs: [String] { showingExtras ? extraTrackIDs : trackIDs }
+}
+
+struct CrateAction: Equatable {
+    var trackID: String
+    var index: Int
+    var showingExtras: Bool
+    var dug: Bool
+    var addedDug: Bool
 }
 
 struct SavedRecord: Codable, Hashable, Identifiable {

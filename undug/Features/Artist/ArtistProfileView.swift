@@ -36,7 +36,7 @@ struct ArtistProfileView: View {
 
                     Text("Clips")
                         .font(.headline)
-                        .foregroundStyle(Palette.chartreuse)
+                        .foregroundStyle(Palette.ivory)
 
                     ForEach(tracks) { track in
                         VStack(alignment: .leading, spacing: 8) {
@@ -50,10 +50,10 @@ struct ArtistProfileView: View {
                                         .foregroundStyle(Palette.ivoryMuted)
                                 }
                                 Spacer()
-                                Button(model.isSaved(track) ? "Saved" : "Save") {
+                                Button(model.isSaved(track) ? "Dug" : "Dig") {
                                     model.toggleSave(track)
                                 }
-                                .foregroundStyle(Palette.chartreuse)
+                                .foregroundStyle(Palette.ivory)
                                 Button {
                                     if model.playback.currentTrackID == track.id {
                                         model.togglePlayback()
@@ -64,7 +64,7 @@ struct ArtistProfileView: View {
                                     Image(systemName: model.playback.isPlaying && model.playback.currentTrackID == track.id ? "pause.fill" : "play.fill")
                                         .foregroundStyle(Palette.charcoal)
                                         .padding(8)
-                                        .background(Palette.chartreuse)
+                                        .background(Palette.ivory)
                                         .clipShape(Circle())
                                 }
                                 .accessibilityLabel(model.playback.isPlaying && model.playback.currentTrackID == track.id ? "Pause \(track.title)" : "Play \(track.title)")
@@ -75,7 +75,7 @@ struct ArtistProfileView: View {
                                     openURL(url)
                                 }
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Palette.chartreuse)
+                                .foregroundStyle(Palette.ivory)
                             } else if track.unreleased, let planned = track.plannedReleaseDate {
                                 Text("Planned date \(planned). The clip stays a preview until the artist confirms release.")
                                     .font(.caption)
@@ -114,7 +114,7 @@ struct ArtistProfileView: View {
                 dismiss()
             }
         } message: {
-            Text("Blocked artists leave Today, Saved, and playback.")
+            Text("Blocked artists leave Today, Dug, and playback.")
         }
         .accessibilityIdentifier("artistProfile")
     }

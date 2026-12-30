@@ -20,7 +20,7 @@ struct SettingsView: View {
                         set: { model.setPersonalization($0) }
                     ))
                     Text(model.profile.ageBand == .teen
-                         ? "Teen personalization stays off unless you turn it on. Saves and follows stay private."
+                         ? "Teen personalization stays off unless you turn it on. Digs and follows stay private."
                          : "When this is off, picks use genres and follows only.")
                         .font(.footnote)
                 }

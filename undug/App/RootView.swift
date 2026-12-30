@@ -43,14 +43,20 @@ struct MainTabView: View {
 
     var body: some View {
         @Bindable var model = model
-        TabView(selection: $model.selectedTab) {
-            TodayView(showSettings: $showSettings)
-                .tabItem { Label("Today", systemImage: "opticaldisc") }
-                .tag(AppTab.today)
-            SavedView(showSettings: $showSettings)
-                .tabItem { Label("Saved", systemImage: "bookmark") }
-                .tag(AppTab.saved)
+        ZStack(alignment: .bottom) {
+            Group {
+                if model.selectedTab == .today {
+                    TodayView(showSettings: $showSettings)
+                } else {
+                    DugView(showSettings: $showSettings)
+                }
+            }
+            .padding(.bottom, 78)
+
+            glassTabBar
+                .padding(.bottom, 10)
         }
+        .background(Palette.charcoal.ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -64,15 +70,39 @@ struct MainTabView: View {
                 }
             }
         }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                if model.selectedTab == .today, let track = model.currentTrack, model.playback.currentTrackID == nil {
-                    model.play(track)
-                }
-            }
-        }
         .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
             model.tickListenProgress()
         }
+    }
+
+    private var glassTabBar: some View {
+        HStack(spacing: 8) {
+            tabButton(title: "Today", system: "square.stack", tab: .today)
+            tabButton(title: "Dug", system: "heart", tab: .dug)
+        }
+        .padding(6)
+        .undugGlass(in: Capsule())
+        .frame(maxWidth: 248)
+        .padding(.horizontal, 72)
+    }
+
+    private func tabButton(title: String, system: String, tab: AppTab) -> some View {
+        let selected = model.selectedTab == tab
+        return Button {
+            model.selectedTab = tab
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: selected && tab == .dug ? "heart.fill" : system)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(selected ? Palette.chartreuse : Palette.ivory.opacity(0.8))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(tab == .today ? "tabToday" : "tabDug")
     }
 }
