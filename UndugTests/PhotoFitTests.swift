@@ -2,11 +2,11 @@ import XCTest
 @testable import undug
 
 final class PhotoFitTests: XCTestCase {
-    func testSquarePhotoKeepsTheFullFrameOnATallerCardOnlyBySideCrop() {
+    func testSquarePhotoKeepsTheFullFrameOnASquareCard() {
         let window = PhotoFit.cropWindow(imageSize: CGSize(width: 1024, height: 1024))
         XCTAssertEqual(window.height, 1, accuracy: 0.001)
-        XCTAssertEqual(window.width, 0.75, accuracy: 0.001)
-        XCTAssertEqual(window.minX, 0.125, accuracy: 0.001)
+        XCTAssertEqual(window.width, 1, accuracy: 0.001)
+        XCTAssertEqual(window.minX, 0, accuracy: 0.001)
         XCTAssertEqual(window.minY, 0, accuracy: 0.001)
         XCTAssertFalse(PhotoFit.usesCoverFallback(pixelSize: CGSize(width: 1024, height: 1024)))
     }
@@ -14,8 +14,8 @@ final class PhotoFitTests: XCTestCase {
     func testTallPortraitAnchorsTowardTheUpperThird() {
         let window = PhotoFit.cropWindow(imageSize: CGSize(width: 720, height: 1280))
         XCTAssertEqual(window.width, 1, accuracy: 0.001)
-        XCTAssertEqual(window.height, 0.75, accuracy: 0.001)
-        XCTAssertEqual(window.minY, 0, accuracy: 0.001)
+        XCTAssertEqual(window.height, 0.5625, accuracy: 0.001)
+        XCTAssertEqual(window.minY, (1.0 / 3.0) - 0.28125, accuracy: 0.001)
         XCTAssertLessThan(window.midY, 0.5)
         XCTAssertFalse(PhotoFit.usesCoverFallback(pixelSize: CGSize(width: 720, height: 1280)))
     }
@@ -28,7 +28,7 @@ final class PhotoFitTests: XCTestCase {
         let size = CGSize(width: 864, height: 1152)
         XCTAssertFalse(PhotoFit.usesCoverFallback(pixelSize: size))
         let window = PhotoFit.cropWindow(imageSize: size)
-        XCTAssertEqual(window, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual(window, CGRect(x: 0, y: 0, width: 1, height: 0.75))
     }
 
     func testTinyLowResPhotoFallsBackToTheCoverLayout() {
