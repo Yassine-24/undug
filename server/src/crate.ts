@@ -419,7 +419,7 @@ export async function createExtras(
     if (!base || !base.track_ids.length || base.current_index < base.track_ids.length)
       throw new CrateError(409,"Finish today's crate first.");
     const batchId = crypto.randomUUID();
-    const drawn = await drawExtraPicks(client, userId, day, batchId, Math.min(count,2), new Date());
+    const drawn = await drawExtraPicks(client, userId, day, batchId, Math.min(count, 4), new Date());
     if (!drawn.ids.length) throw new CrateError(409,"Saving the remaining picks for tomorrow.");
     await client.query(
       `INSERT INTO extra_batches (

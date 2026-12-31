@@ -33,7 +33,7 @@ export async function drawDailyPicks(
   now: Date,
 ): Promise<{ ids: string[]; rankingVersion: string | null; tasteRevision: number; seed: string | null; picks?: Array<RankTrack & { category?: "close" | "adjacent" | "wildcard" | null; exposure?: boolean }>; catalog?: Array<RankTrack & { durationSeconds?: number }> }> {
   const catalog = await loadCatalog(client);
-  const count = Math.min(5, dailyCount(new Set(catalog.tracks.filter((track) => track.status === "approved").map((track) => track.artistId)).size));
+  const count = dailyCount(new Set(catalog.tracks.filter((track) => track.status === "approved").map((track) => track.artistId)).size);
   if (!personalizedPicksEnabled()) {
     const { buildCrate } = await import("./ranking.js");
     const profile = await loadLegacyProfile(client, userId);
@@ -85,7 +85,9 @@ export async function drawExtraPicks(
   const profile = await loadTasteForUser(client, userId, now);
   const fresh = catalog.tracks.filter(t => t.status === "approved" && !profile.blocked.has(t.artistId)
     && !assigned.tracks.has(t.id) && !profile.heard[t.id]);
-  count = Math.min(count, Math.max(0,new Set(fresh.map(t=>t.artistId)).size - 5));
+  // Reserve a full daily crate of fresh artists before releasing extras.
+  const freshArtists = new Set(fresh.map(t => t.artistId)).size;
+  count = Math.min(count, Math.max(0, freshArtists - dailyCount(freshArtists)));
   const seed = `${userId}|${day}|${batchId}|${RANKING_VERSION}`;
   const picks = count > 0 && personalizedPicksEnabled()
     ? drawPersonalized({

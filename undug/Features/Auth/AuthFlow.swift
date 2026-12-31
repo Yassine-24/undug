@@ -195,14 +195,13 @@ struct AuthFlow: View {
     private var login: some View {
         VStack(alignment: .leading, spacing: 13) {
             authHeading("Welcome back", subtitle: "Log in to open your crate and pick up where you left off.")
-            field("Email", text: $email, id: "loginEmail")
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
+            field("Username or email", text: $email, id: "loginEmail")
+                .textContentType(.username)
             passwordField("Password", id: "loginPassword", contentType: .password)
 
             HStack {
                 Spacer()
-                Button("Forgot password?") { mode = .reset; model.lastError = nil }
+                Button("Forgot password?") { if !email.contains("@") { email = "" }; mode = .reset; model.lastError = nil }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.warmHighlight)
                     .frame(minHeight: 38)

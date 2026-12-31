@@ -361,3 +361,15 @@ test("reject invalid audio, review background, reject and resubmit",async()=>{
     assert.equal((await app.inject({method:"DELETE",url:path,headers})).statusCode,200);
   }
 });
+
+test("login accepts a trimmed username or email and rejects the wrong password", async () => {
+  const name = "MixedCase" + Date.now();
+  const account = await signup(name, "listener");
+  for (const identifier of [name.toUpperCase(), "  "+name+"  ", name+"@example.com"]) {
+    const result = await app.inject({method:"POST",url:"/auth/login",payload:{email:identifier,password:"password1"}});
+    assert.equal(result.statusCode,200,result.body);
+    assert.equal(result.json().user.id,account.user.id);
+  }
+  const denied = await app.inject({method:"POST",url:"/auth/login",payload:{identifier:name,password:"wrong"}});
+  assert.equal(denied.statusCode,401);
+});

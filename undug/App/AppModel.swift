@@ -1510,6 +1510,7 @@ final class AppModel {
             LaunchRuntime.finished = true
         }
         #if DEBUG
+        if args.contains("-undugGenrePreview") || args.contains("-undugArtistPreview") { profile.onboardingComplete = false }
         if args.contains("-undugPausedPlayer"), let track = currentTrack {
             playback.currentTrackID = track.id
         }
@@ -1947,7 +1948,7 @@ final class AppModel {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         do {
-            let batch = try await APIClient.shared.extras(requestID: UUID().uuidString, count: 2)
+            let batch = try await APIClient.shared.extras(requestID: UUID().uuidString, count: 4)
             applyRemoteExtras(batch, preserveLocalProgress: false)
             showRecap = false
             showCrateFinish = false

@@ -3,6 +3,9 @@ import SwiftUI
 struct OnboardingFlow: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
+    @FocusState private var searching: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var artistHeight: CGFloat = 90
     @State private var step = 0
     @State private var genres: Set<Genre> = []
     @State private var artists: Set<String> = []
@@ -33,6 +36,10 @@ struct OnboardingFlow: View {
         }
         .animation(.easeInOut(duration: 0.25), value: step)
         .task(id: model.currentUser?.id) {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-undugGenrePreview") { step = 1; genres = [.rap, .rnb]; return }
+            if ProcessInfo.processInfo.arguments.contains("-undugArtistPreview") { step = 2; genres = [.rap, .rnb]; return }
+            #endif
             guard let id = model.currentUser?.id, let data = UserDefaults.standard.data(forKey: "taste." + id),
                   let saved = try? JSONDecoder().decode(Draft.self, from: data) else { return }
             step = saved.step
@@ -74,7 +81,7 @@ struct OnboardingFlow: View {
     }
 
     private var genreStep: some View {
-        onboardingChrome(title: "1 of 3 · Favorite genres", subtitle: "Pick any that fit. You can skip and hear a mix of the pilot genres.") {
+        onboardingChrome(title: "Your sound", subtitle: "Pick the genres you love. We’ll use them to shape your first crate.") {
             ScrollView {
                 FlowChips(genres: Genre.allCases, selected: genres) { genre in
                     if genres.contains(genre) { genres.remove(genre) } else { genres.insert(genre) }
@@ -88,56 +95,57 @@ struct OnboardingFlow: View {
                 step = 3
             }
             .foregroundStyle(Palette.ivoryMuted)
-            Button("Back") { step = 0 }
-                .foregroundStyle(Palette.ivoryMuted)
-                .accessibilityIdentifier("onboardingBack")
+            .frame(maxWidth: .infinity, minHeight: 36)
         }
     }
 
     private var artistStep: some View {
-        onboardingChrome(title: "2 of 3 · Artists you like", subtitle: "Optional. These names help the first crate, and they are not treated as follows.") {
-            TextField("Search all artists", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-            Text("\(artists.count) selected · \(genres.isEmpty ? "All genres" : "Your genres first")").font(.caption)
+        onboardingChrome(title: "Artists you like", subtitle: "Choose familiar sounds to guide your picks. This won’t follow anyone.") {
+            HStack {
+                Image(systemName: "magnifyingglass")
+                TextField("Search all artists", text: $search).autocorrectionDisabled().focused($searching)
+                if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear search") }
+            }
+            .padding(14).background(Palette.charcoalSoft, in: Capsule()).foregroundStyle(Palette.ivory)
+            Text("\(artists.count) selected · \(genres.isEmpty ? "All genres" : "Your genres first")")
+                .font(.caption.weight(.medium)).foregroundStyle(Palette.sand)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(TasteDirectory.matches(genres, search: search, selected: artists)) { artist in
+                let matches = TasteDirectory.matches(genres, search: search.trimmingCharacters(in: .whitespacesAndNewlines), selected: [])
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                    ForEach(matches) { artist in
+                        let picked = artists.contains(artist.id)
                         Button {
-                            if artists.contains(artist.id) { artists.remove(artist.id) } else { artists.insert(artist.id) }
+                            if !artists.insert(artist.id).inserted { artists.remove(artist.id) }
                             Haptics.select()
                         } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if artists.contains(artist.id) { Image(systemName: "checkmark.circle.fill") }
-                                Text(artist.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Palette.ivory)
-                                Text(artist.genres.joined(separator: " · "))
-                                    .font(.caption)
-                                    .foregroundStyle(Palette.ivoryMuted)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(artist.name).font(.subheadline.bold())
+                                    .lineLimit(2).minimumScaleFactor(0.8)
+                                Text(artist.genres.joined(separator: " · ")).font(.caption)
+                                    .lineLimit(2).foregroundStyle(picked ? Palette.charcoal : Palette.ivoryMuted)
                             }
-                            .padding(8)
-                            .background(artists.contains(artist.id) ? Palette.sage.opacity(0.28) : Palette.charcoalSoft)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(artists.contains(artist.id) ? Palette.sage : Palette.moss.opacity(0.7), lineWidth: 2)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: artistHeight)
+                            .foregroundStyle(picked ? Palette.charcoal : Palette.ivory)
+                            .background(picked ? Palette.warmHighlight : Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 16))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(picked ? .isSelected : [])
                     }
                 }
-            }
-            PrimaryButton(title: "Continue") { step = 3 }
-            Button("Back") { step = 1 }
-                .foregroundStyle(Palette.ivoryMuted)
-                .accessibilityIdentifier("onboardingBack")
+            }.scrollDismissesKeyboard(.interactively)
+            PrimaryButton(title: "Continue") { searching = false; step = 3 }
         }
     }
 
     private var personalizationStep: some View {
         onboardingChrome(
-            title: "3 of 3 · Learn from listening",
+            title: "Make it yours",
             subtitle: "undug can use saves, follows, and revisits to shape later crates. You can change this later."
         ) {
             Toggle(isOn: $personalization) {
@@ -159,22 +167,38 @@ struct OnboardingFlow: View {
             }
             .disabled(model.savingTaste)
             .accessibilityIdentifier("finishOnboarding")
-            Button("Back") { step = 2 }
-                .foregroundStyle(Palette.ivoryMuted)
-                .accessibilityIdentifier("onboardingBack")
         }
     }
 
     private func onboardingChrome<Content: View>(title: String, subtitle: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            WordmarkView(light: true, height: 28)
-                .padding(.top, 12)
-            Text(title)
-                .font(.largeTitle.weight(.bold))
+            HStack {
+                Button { searching = false; step = max(0, step - 1) } label: {
+                    Image(systemName: "chevron.left").font(.headline)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.charcoalSoft, in: Circle())
+                }
                 .foregroundStyle(Palette.ivory)
-            Text(subtitle)
-                .font(.body)
-                .foregroundStyle(Palette.ivoryMuted)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("onboardingBack")
+                Spacer()
+                WordmarkView(light: true, height: 26)
+                Spacer()
+                Text("\(step) / 3").font(.caption.bold().monospacedDigit()).foregroundStyle(Palette.sand)
+            }
+            HStack(spacing: 6) {
+                ForEach(1...3, id: \.self) { index in
+                    Capsule().fill(index <= step ? Palette.warmHighlight : Palette.charcoalSoft).frame(height: 3)
+                }
+            }.accessibilityHidden(true)
+            if !searching {
+                Text(title)
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(Palette.ivory)
+                Text(subtitle)
+                    .font(.body)
+                    .foregroundStyle(Palette.ivoryMuted)
+            }
             content()
         }
         .padding(24)
@@ -185,9 +209,10 @@ struct FlowChips: View {
     var genres: [Genre]
     var selected: Set<Genre>
     var toggle: (Genre) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
             ForEach(genres) { genre in
                 GenreChip(title: genre.title, selected: selected.contains(genre)) {
                     toggle(genre)

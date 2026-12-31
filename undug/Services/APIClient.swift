@@ -309,7 +309,7 @@ final class APIClient {
         return body
     }
 
-    func extras(requestID: String, count: Int = 8) async throws -> ExtraBatchResponse {
+    func extras(requestID: String, count: Int = 4) async throws -> ExtraBatchResponse {
         try await send("/crate/extras", method: "POST", body: ["requestId": requestID, "count": count], authed: true)
     }
 

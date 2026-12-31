@@ -7,6 +7,16 @@ final class PlaybackController {
     var isPlaying = false
     var currentTrackID: String?
     var progress: Double = 0
+    var volume: Double = 1 {
+        didSet {
+            let level = Float(volume)
+            audioQueue.async { [weak self] in
+                self?.outputLevel = level
+                self?.player?.volume = level
+            }
+        }
+    }
+    private var outputLevel: Float = 1
     var duration: Double = 30
     var activeSeconds: Double = 0
     var failed = false
@@ -212,6 +222,7 @@ final class PlaybackController {
                 return
             }
             self.player = clip.player
+            clip.player.volume = self.outputLevel
             self.excerptStart = clip.start
             self.clipDuration = clip.duration
             let shouldStart = self.wantsPlayback()

@@ -43,9 +43,7 @@ const nearby: Record<string, string[]> = {
 };
 
 export function dailyCount(availableArtists: number): number {
-  if (availableArtists >= 10) return 8;
-  if (availableArtists >= 5) return Math.min(8, availableArtists);
-  return availableArtists;
+  return Math.min(8, availableArtists);
 }
 
 export type DrawPick = RankTrack & {

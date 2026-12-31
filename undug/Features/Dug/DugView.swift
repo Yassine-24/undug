@@ -66,102 +66,100 @@ struct DugView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Dug")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(Palette.ivory)
-                    Text("\(model.dugThisMonthCount) dug this month")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.ivoryMuted)
-                }
-                Spacer()
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "person.crop.circle")
-                        .font(.title3)
-                        .foregroundStyle(Palette.ivory)
-                }
-                .accessibilityLabel("You")
-            }
-
-            searchBar
-
-            HStack(spacing: 8) {
-                Button {
-                    showFilters = true
-                } label: {
-                    Label("Sort & filter", systemImage: "line.3.horizontal.decrease")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.ivory)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("dugSort")
-                .accessibilityLabel("Sort and filter")
-
-                if let filterSummary {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Dug")
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(Palette.ivory)
+                        Text("\(model.dugThisMonthCount) dug this month")
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
+                    Spacer()
                     Button {
-                        sort = .recent
-                        filter = nil
+                        showSettings = true
                     } label: {
-                        HStack(spacing: 6) {
-                            Text(filterSummary)
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Palette.charcoal)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Palette.warmHighlight)
-                        .clipShape(Capsule())
+                        Image(systemName: "person.crop.circle")
+                            .font(.title3)
+                            .foregroundStyle(Palette.ivory)
+                    }
+                    .accessibilityLabel("You")
+                }
+
+                searchBar
+
+                HStack(spacing: 8) {
+                    Button {
+                        showFilters = true
+                    } label: {
+                        Label("Sort & filter", systemImage: "line.3.horizontal.decrease")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.ivory)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear \(filterSummary)")
-                    .accessibilityIdentifier("dugFilterChip")
-                }
+                    .accessibilityIdentifier("dugSort")
+                    .accessibilityLabel("Sort and filter")
 
-                Spacer()
-                Button {
-                    if model.playAllActive {
-                        model.playback.pause()
-                        model.playAllActive = false
-                        model.syncPlaybackState()
-                    } else {
-                        model.playAllDug(visibleTracks)
+                    if let filterSummary {
+                        Button {
+                            sort = .recent
+                            filter = nil
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(filterSummary)
+                                Image(systemName: "xmark")
+                                    .font(.caption.weight(.bold))
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Palette.charcoal)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(Palette.warmHighlight)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear \(filterSummary)")
+                        .accessibilityIdentifier("dugFilterChip")
                     }
-                } label: {
-                    Text(model.playAllActive && model.playback.isPlaying ? "Pause all" : "Play all dug")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.charcoal)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Palette.warmHighlight)
-                        .clipShape(Capsule())
+
+                    Spacer()
+                    Button {
+                        if model.playAllActive {
+                            model.togglePlayback()
+                        } else {
+                            model.playAllDug(visibleTracks)
+                        }
+                    } label: {
+                        Text(model.playAllActive ? (model.playback.isPlaying ? "Pause all" : "Resume all") : "Play all dug")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.charcoal)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Palette.warmHighlight)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(visibleTracks.isEmpty)
+                    .accessibilityIdentifier("playAllDug")
                 }
-                .buttonStyle(.plain)
-                .disabled(visibleTracks.isEmpty)
-                .accessibilityIdentifier("playAllDug")
-            }
 
-            if searching {
-                artistResults
-            } else {
-                artistsRow
-            }
+                if searching {
+                    artistResults
+                } else {
+                    artistsRow
+                }
 
-            if model.dugTracks.isEmpty && !searching {
-                emptyLibrary
-            } else if visibleTracks.isEmpty && matchingArtists.isEmpty {
-                noResults
-            } else if !visibleTracks.isEmpty {
-                ScrollView {
+                if model.dugTracks.isEmpty && !searching {
+                    emptyLibrary
+                } else if visibleTracks.isEmpty && matchingArtists.isEmpty {
+                    noResults
+                } else if !visibleTracks.isEmpty {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(visibleTracks) { track in
                             if let artist = model.artist(for: track) {
@@ -171,14 +169,9 @@ struct DugView: View {
                     }
                     .padding(.bottom, 4)
                 }
-            } else {
-                Spacer()
-            }
-
-            if let trackID = model.playback.currentTrackID, let track = model.playableTrack(id: trackID), let artist = model.artist(for: track) {
-                miniPlayer(track: track, artist: artist)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -434,51 +427,6 @@ struct DugView: View {
         .accessibilityAction(named: "Open artist") { selectedArtist = artist }
         .accessibilityLabel("\(track.title) by \(artist.name)")
         .accessibilityIdentifier("dug-\(track.id)")
-    }
-
-    private func miniPlayer(track: Track, artist: Artist) -> some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                SleeveMedia(sleeve: model.sleeveArt(for: track))
-                    .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.ivory)
-                        .lineLimit(1)
-                    Button(artist.name) { selectedArtist = artist }
-                        .font(.caption)
-                        .foregroundStyle(Palette.ivoryMuted)
-                    if let release = ReleaseLabel.text(for: track.plannedReleaseDate) {
-                        Text(release)
-                            .font(.caption2)
-                            .foregroundStyle(Palette.ivoryMuted)
-                    }
-                }
-                Spacer()
-                Button {
-                    model.togglePlayback()
-                } label: {
-                    Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill")
-                        .foregroundStyle(Palette.ivory)
-                }
-                .accessibilityLabel(model.playback.isPlaying ? "Pause" : "Play")
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.16))
-                    Capsule()
-                        .fill(Palette.chartreuse)
-                        .frame(width: max(4, geo.size.width * model.playback.progress))
-                }
-            }
-            .frame(height: 3)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .undugGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .accessibilityIdentifier("dugMiniPlayer")
     }
 
     private func filterChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {

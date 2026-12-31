@@ -95,7 +95,7 @@ test("issued daily crates stay stable and extras exclude assigned artists", asyn
   const first = (await authed(auth.token, "GET", "/crate/today")).json() as { crateId: string; trackIDs: string[] };
   const again = (await authed(auth.token, "GET", "/crate/today")).json() as { crateId: string; trackIDs: string[] };
   assert.deepEqual(again.trackIDs, first.trackIDs);
-  assert.equal(first.trackIDs.length,5);
+  assert.equal(first.trackIDs.length,8);
   const early=await app.inject({method:"POST",url:"/crate/extras",headers:{authorization:"Bearer "+auth.token},payload:{requestId:"too-early"}});
   assert.equal(early.statusCode,409);
   const artists = await query<{ artist_id: string }>("SELECT artist_id FROM tracks WHERE id = ANY($1::text[])", [first.trackIDs]);
@@ -106,7 +106,7 @@ test("issued daily crates stay stable and extras exclude assigned artists", asyn
     batchId: string;
     trackIDs: string[];
   };
-  assert.ok(extras.trackIDs.length <= 2);
+  assert.ok(extras.trackIDs.length <= 4);
   const retry = (await authed(auth.token, "POST", "/crate/extras", { requestId: `new-${auth.user.id}`, count: 3 })).json() as {
     batchId: string;
     trackIDs: string[];
@@ -183,17 +183,17 @@ test("two devices share one bonus grant and tomorrow's reserve survives",async()
     assert.equal(action.statusCode,200,action.body);
   }
   const request=(requestId:string)=>authed(auth.token,"POST","/crate/extras",{requestId,count:8});
-  await query("INSERT INTO blocks(user_id,artist_id) SELECT $1,id FROM artists WHERE id NOT IN (SELECT artist_id FROM tracks WHERE id<>ALL($2::text[]) ORDER BY id LIMIT 5)",[auth.user.id,first.trackIDs]);
+  await query("INSERT INTO blocks(user_id,artist_id) SELECT $1,id FROM artists WHERE id NOT IN (SELECT artist_id FROM tracks WHERE id<>ALL($2::text[]) ORDER BY id LIMIT 8)",[auth.user.id,first.trackIDs]);
   assert.equal((await request("shortage")).statusCode,409);
   await query("DELETE FROM blocks WHERE user_id=$1",[auth.user.id]);
   const results=await Promise.all([request("a"),request("b")]);
   for(const response of results) {
     assert.equal(response.statusCode,200,response.body);
-    assert.equal(response.json().trackIDs.length,2);
+    assert.equal(response.json().trackIDs.length,4);
   }
   assert.equal(results[0].json().batchId,results[1].json().batchId);
   const state=(await authed(auth.token,"GET","/state")).json();
   assert.equal(state.extras.length,1);
   assert.deepEqual(state.crate.trackIDs,first.trackIDs);
-  assert.equal(state.crate.decisions.length,5);
+  assert.equal(state.crate.decisions.length,8);
 });

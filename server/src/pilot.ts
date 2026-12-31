@@ -25,7 +25,7 @@ try {
       }
       return 7;
     }
-    return {genre,artists:supply.size,clips:[...supply.values()].reduce((a,b)=>a+b,0),baseDays:simulate(5),withBonusDays:simulate(7)};
+    return {genre,artists:supply.size,clips:[...supply.values()].reduce((a,b)=>a+b,0),baseDays:simulate(8),withBonusDays:simulate(12)};
   }));
   console.table((await query("SELECT count(*) AS objects,coalesce(sum(octet_length(bytes)),0) AS bytes FROM media_objects")).rows);
 } finally {await pool.end();}

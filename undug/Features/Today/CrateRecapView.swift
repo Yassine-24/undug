@@ -47,7 +47,7 @@ struct CrateRecapView: View {
             }
             .padding(.horizontal, 22)
             .padding(.top, 16)
-            .padding(.bottom, 120)
+            .padding(.bottom, 12)
         }
         .accessibilityIdentifier("crateRecap")
         .sheet(item: $artistToOpen) { artist in

@@ -77,6 +77,9 @@ app.post("/auth/signup", async (request, reply) => {
   const id = crypto.randomUUID();
   try {
     const ok = await withCode(email,"signup",body.code ?? "",async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext(lower($1)))",[username]);
+      const taken = await client.query("SELECT 1 FROM users WHERE lower(username)=lower($1)",[username]);
+      if (taken.rowCount) throw Object.assign(new Error("Username taken"), {code:"23505"});
       await client.query("INSERT INTO users (id,email,username,password_hash,role,verified_at) VALUES ($1,$2,$3,$4,$5,now())",
         [id,email,username,await hashPassword(password),role]);
       await client.query("INSERT INTO profiles (user_id,onboarding_complete) VALUES ($1,false)",[id]);
@@ -97,15 +100,21 @@ app.post("/auth/signup", async (request, reply) => {
 });
 
 app.post("/auth/login", async (request, reply) => {
-  const body = request.body as { email?: string; password?: string };
-  const email = body.email?.trim().toLowerCase() ?? "";
-  const result = await query<{ id: string; email: string; username: string; role: Role; banned: boolean; password_hash: string; session_version:number; verified_at:Date|null }>(
-    "SELECT id, email, username, role, banned, password_hash, session_version, verified_at FROM users WHERE email = $1",
-    [email],
+  const body = request.body as { identifier?: string; email?: string; password?: string };
+  const rawIdentifier = body?.identifier ?? body?.email;
+  const identifier = typeof rawIdentifier === "string" ? rawIdentifier.trim() : "";
+  if (!identifier || typeof body?.password !== "string") return reply.code(400).send({error:"Enter your username or email and password."});
+  const result = await query<AuthUser & { password_hash: string; verified_at: Date | null }>(
+    `SELECT id, email, username, role, banned, password_hash, session_version, verified_at
+     FROM users WHERE lower(email) = lower($1) OR lower(username) = lower($1)
+     ORDER BY (lower(email) = lower($1)) DESC LIMIT 2`,
+    [identifier],
   );
   const row = result.rows[0];
-  if (!row || !(await verifyPassword(body.password ?? "", row.password_hash))) {
-    return reply.code(401).send({ error: "Email or password is incorrect" });
+  // Prefer a matching email. Legacy handles differing only by case must use email.
+  if (!row || (result.rows.length > 1 && row.email.toLowerCase() !== identifier.toLowerCase())
+      || !(await verifyPassword(body.password ?? "", row.password_hash))) {
+    return reply.code(401).send({ error: "Username, email or password is incorrect" });
   }
   if (row.banned) return reply.code(403).send({ error: "This account is banned" });
   if (!row.verified_at && ["listener","artist"].includes(row.role)) return reply.code(403).send({error:"Verify your email using Forgot password to continue."});
@@ -351,7 +360,7 @@ app.post("/crate/extras", async (request, reply) => {
   if (process.env.PERSONALIZED_EXTRAS === "0") return reply.code(503).send({ error: "Extras are paused" });
   const body = request.body as { requestId?: string; count?: number };
   if (!body.requestId) return reply.code(400).send({ error: "requestId required" });
-  const count = body.count ?? 8;
+  const count = body.count ?? 4;
   if (!Number.isInteger(count) || count < 1 || count > 8) return reply.code(400).send({ error: "count must be from 1 to 8" });
   try {
     return await createExtras(user.id, await zoneFor(user.id, request), body.requestId, count);

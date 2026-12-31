@@ -113,7 +113,7 @@ function Protected() {
 
 function LoginPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("admin@undug.app");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
@@ -138,7 +138,7 @@ function LoginPage() {
     <form className="login card" onSubmit={onSubmit}>
       <h1>undug admin</h1>
       <p className="muted">Sign in with an admin or reviewer account.</p>
-      <p><input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" /></p>
+      <p><input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Username or email" autoComplete="username" /></p>
       <p><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" /></p>
       {error && <p>{error}</p>}
       <button type="submit">Log in</button>

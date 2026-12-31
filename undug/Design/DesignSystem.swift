@@ -143,16 +143,20 @@ struct GenreChip: View {
     var title: String
     var selected: Bool
     var action: () -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 54
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            Text(title == "alternative hip-hop" ? "Alt hip-hop" : title.prefix(1).uppercased() + title.dropFirst())
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .frame(height: max(48, height))
                 .foregroundStyle(selected ? Palette.charcoal : Palette.ivory)
-                .background(selected ? Palette.sage : Palette.moss.opacity(0.55))
-                .clipShape(Capsule())
+                .background(selected ? Palette.warmHighlight : Palette.charcoalSoft, in: Capsule())
+                .overlay(Capsule().stroke(Palette.sand.opacity(selected ? 0 : 0.22)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

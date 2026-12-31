@@ -430,6 +430,11 @@ struct TodayView: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func toggleCard(_ track: Track) {
+        if model.playback.currentTrackID == track.id { model.togglePlayback() }
+        else { model.play(track) }
+    }
+
     private func sleeveCard(track: Track, artist: Artist, isTop: Bool) -> some View {
         let playing = model.playback.currentTrackID == track.id && model.playback.isPlaying
         let progress = model.playback.currentTrackID == track.id ? model.playback.progress : 0
@@ -467,7 +472,7 @@ struct TodayView: View {
         .gesture(isTop ? swipe : nil)
         .onTapGesture {
             guard isTop else { return }
-            model.togglePlayback()
+            toggleCard(track)
         }
         .contextMenu {
             Button("Share sleeve") { shareTrack = track }
@@ -482,7 +487,7 @@ struct TodayView: View {
         .accessibilityAction(named: "Undo") { model.undoLastCrateAction() }
         .accessibilityAction(named: "Open artist") { showArtist = true }
         .accessibilityAction(named: "Share sleeve") { shareTrack = track }
-        .accessibilityAction(named: model.playback.isPlaying ? "Pause" : "Play") { model.togglePlayback() }
+        .accessibilityAction(named: playing ? "Pause" : "Play") { toggleCard(track) }
         .accessibilityIdentifier("todaySleeve")
     }
 
