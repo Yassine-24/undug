@@ -7,7 +7,7 @@ enum PhotoFit {
     static let extremelyWideAspect: CGFloat = 1.6
     /// Vertical anchor as a fraction of image height. The crop leans toward the upper third.
     static let topAnchor: CGFloat = 1.0 / 3.0
-    static let cardAspect: CGFloat = 3.0 / 4.0
+    static let cardAspect: CGFloat = 1
 
     static func pixelSize(of image: UIImage) -> CGSize {
         if let cgImage = image.cgImage {

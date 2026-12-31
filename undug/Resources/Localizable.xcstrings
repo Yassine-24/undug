@@ -1,6 +1,238 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "@%@" : {
+
+    },
+    "%@  ·  %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@  ·  %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ by %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ by %2$@"
+          }
+        }
+      }
+    },
+    "%@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ to %2$@"
+          }
+        }
+      }
+    },
+    "%@, favorite artist" : {
+
+    },
+    "%lld" : {
+
+    },
+    "%lld / 5" : {
+
+    },
+    "%lld day digging streak" : {
+
+    },
+    "%lld days digging" : {
+
+    },
+    "%lld digs" : {
+
+    },
+    "%lld dug this month" : {
+
+    },
+    "%lld percent" : {
+
+    },
+    "%lld records" : {
+
+    },
+    "→ dig  ·  ← skip" : {
+
+    },
+    "0:30" : {
+
+    },
+    "A daily crate of emerging independent music." : {
+
+    },
+    "A daily crate of emerging independent music. Dig what you want to hear again." : {
+
+    },
+    "A reviewer will check it before listeners hear it." : {
+
+    },
+    "A reviewer will check the clip before it appears in crates." : {
+
+    },
+    "A short bio" : {
+
+    },
+    "Account deletion failed" : {
+
+    },
+    "Add a release date" : {
+
+    },
+    "Add artwork for your sleeve. If you skip this, we’ll use your artist photo." : {
+
+    },
+    "Adjust cut" : {
+
+    },
+    "Approve" : {
+
+    },
+    "Artist" : {
+
+    },
+    "Artist %@" : {
+
+    },
+    "Artist invite" : {
+
+    },
+    "Artist links" : {
+
+    },
+    "Artist name" : {
+
+    },
+    "Artist profile" : {
+
+    },
+    "ARTIST PROFILE" : {
+
+    },
+    "Artist settings" : {
+
+    },
+    "Artists" : {
+
+    },
+    "At a glance" : {
+
+    },
+    "Back" : {
+
+    },
+    "barely heard" : {
+
+    },
+    "Barely heard" : {
+
+    },
+    "Bio" : {
+
+    },
+    "Block" : {
+
+    },
+    "Block %@?" : {
+
+    },
+    "Block artist" : {
+
+    },
+    "Block this artist?" : {
+
+    },
+    "Blocked artists" : {
+
+    },
+    "Blocked artists leave Today, Dug, and playback." : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Choose 30 seconds" : {
+
+    },
+    "Choose a 30-second moment" : {
+
+    },
+    "Choose a different file" : {
+
+    },
+    "Choose a few genres and your crate will learn where to dig." : {
+
+    },
+    "Choose artist photo" : {
+
+    },
+    "Choose audio file" : {
+
+    },
+    "Choose cover" : {
+
+    },
+    "Choose photo" : {
+
+    },
+    "Clear %@" : {
+
+    },
+    "Clear search" : {
+
+    },
+    "Clip progress" : {
+
+    },
+    "Clip start" : {
+
+    },
+    "Clips" : {
+
+    },
+    "Close" : {
+
+    },
+    "Closed crate" : {
+
+    },
+    "Come back tomorrow for a new crate." : {
+
+    },
+    "Contact: support@undug.app" : {
+
+    },
+    "Continue" : {
+
+    },
+    "Contributors: %@" : {
+
+    },
+    "Crate done" : {
+
+    },
+    "Crate finished" : {
+
+    },
     "Create account" : {
       "localizations" : {
         "en" : {
@@ -11,15 +243,111 @@
         }
       }
     },
-    "Log in" : {
+    "Crop a 30-second window after you pick a song." : {
+
+    },
+    "Crop clip" : {
+
+    },
+    "Current artist photo" : {
+
+    },
+    "Date" : {
+
+    },
+    "Delete account" : {
+
+    },
+    "Delete this account?" : {
+
+    },
+    "Deleting account…" : {
+
+    },
+    "Details" : {
+
+    },
+    "dig" : {
+
+    },
+    "Dig" : {
+
+    },
+    "Dig %@" : {
+
+    },
+    "Dig a record from today’s crate and it lands here." : {
+
+    },
+    "Dig right, skip left, or use the actions." : {
+
+    },
+    "Digs %lld · Skips %lld%%" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log in"
+            "state" : "new",
+            "value" : "Digs %1$lld · Skips %2$lld%%"
           }
         }
       }
+    },
+    "Display name" : {
+
+    },
+    "Done" : {
+
+    },
+    "Dug" : {
+
+    },
+    "DUG" : {
+
+    },
+    "dug on undug" : {
+
+    },
+    "E" : {
+
+    },
+    "Edit" : {
+
+    },
+    "Edit profile" : {
+
+    },
+    "Every clip stays here while it moves through review." : {
+
+    },
+    "Explicit" : {
+
+    },
+    "Explicit content" : {
+
+    },
+    "Explore today’s crate" : {
+
+    },
+    "Follow" : {
+
+    },
+    "Follow an artist from their profile to find them here." : {
+
+    },
+    "Following" : {
+
+    },
+    "Forgot password" : {
+
+    },
+    "Genre" : {
+
+    },
+    "Genres" : {
+
+    },
+    "I am a" : {
+
     },
     "I confirm I am 18 or older and agree to the Terms and Privacy Policy" : {
       "localizations" : {
@@ -31,15 +359,273 @@
         }
       }
     },
-    "Your crate is ready" : {
+    "I own or have permission for this recording and art." : {
+
+    },
+    "Invite code" : {
+
+    },
+    "Links" : {
+
+    },
+    "List any samples or interpolation, or enter “None”." : {
+
+    },
+    "Listener" : {
+
+    },
+    "Log in" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your crate is ready"
+            "value" : "Log in"
           }
         }
       }
+    },
+    "Name" : {
+
+    },
+    "Name this track" : {
+
+    },
+    "New crate drops tomorrow" : {
+
+    },
+    "New track" : {
+
+    },
+    "No blocked artists." : {
+
+    },
+    "No cleared picks are ready for this crate." : {
+
+    },
+    "No open reports." : {
+
+    },
+    "No results" : {
+
+    },
+    "No skips in this crate." : {
+
+    },
+    "None or describe the sample" : {
+
+    },
+    "Nothing dug in this crate." : {
+
+    },
+    "Nothing in Dug matches that. Today’s crate is still open." : {
+
+    },
+    "OK" : {
+
+    },
+    "Open artist" : {
+
+    },
+    "Open reviewed release link" : {
+
+    },
+    "Open today’s crate" : {
+
+    },
+    "Opens the artist profile" : {
+
+    },
+    "Opens today’s crate" : {
+
+    },
+    "Password" : {
+
+    },
+    "Past crates" : {
+
+    },
+    "Past crates show up here after a day of digging." : {
+
+    },
+    "Pause" : {
+
+    },
+    "Pause %@" : {
+
+    },
+    "Pause all" : {
+
+    },
+    "Pause clip" : {
+
+    },
+    "Pause clip preview" : {
+
+    },
+    "Pending submissions" : {
+
+    },
+    "Photo" : {
+
+    },
+    "PHOTO" : {
+
+    },
+    "Pick a track from Files. You’ll choose the exact 30 seconds listeners hear, and only that clip leaves your phone." : {
+
+    },
+    "Pick artists you want to keep close." : {
+
+    },
+    "Planned date %@. The clip stays a preview until the artist confirms release." : {
+
+    },
+    "Play" : {
+
+    },
+    "Play %@" : {
+
+    },
+    "Play all dug" : {
+
+    },
+    "Play clip" : {
+
+    },
+    "Play clip preview" : {
+
+    },
+    "Post" : {
+
+    },
+    "Post a song" : {
+
+    },
+    "Posted for review" : {
+
+    },
+    "Posting…" : {
+
+    },
+    "Privacy Policy" : {
+
+    },
+    "Private note" : {
+
+    },
+    "Public request" : {
+
+    },
+    "Pull down for past crates" : {
+
+    },
+    "Queue is clear." : {
+
+    },
+    "Reason" : {
+
+    },
+    "Redeem" : {
+
+    },
+    "Reject" : {
+
+    },
+    "Remove" : {
+
+    },
+    "Remove cover" : {
+
+    },
+    "Remove from Dug" : {
+
+    },
+    "Removing a track stops it from Today, Dug, profiles, and playback in this local pilot." : {
+
+    },
+    "Replace cover" : {
+
+    },
+    "Replace photo" : {
+
+    },
+    "Replay %@" : {
+
+    },
+    "Report" : {
+
+    },
+    "Report %@" : {
+
+    },
+    "Report artist" : {
+
+    },
+    "Report received. A reviewer will look at it." : {
+
+    },
+    "Reports" : {
+
+    },
+    "Reports go to the pilot review queue. Rights notices and intimate-image requests are logged separately from ordinary track reports." : {
+
+    },
+    "Request logged for review." : {
+
+    },
+    "Reset password" : {
+
+    },
+    "Resolve" : {
+
+    },
+    "Review queue" : {
+
+    },
+    "Rights attested" : {
+
+    },
+    "Rights missing" : {
+
+    },
+    "Sample disclosure" : {
+
+    },
+    "Samples: %@" : {
+
+    },
+    "Save" : {
+
+    },
+    "Save and continue" : {
+
+    },
+    "Save artist profile" : {
+
+    },
+    "Saving…" : {
+
+    },
+    "Search songs or artists" : {
+
+    },
+    "See all" : {
+
+    },
+    "See recap" : {
+
+    },
+    "Selected audio" : {
+
+    },
+    "Send" : {
+
+    },
+    "Set up your artist profile so listeners know who you are. You can skip and finish this later." : {
+
+    },
+    "Set your starting point" : {
+
     },
     "Settings" : {
       "localizations" : {
@@ -50,6 +636,192 @@
           }
         }
       }
+    },
+    "Share" : {
+
+    },
+    "Share sleeve" : {
+
+    },
+    "Shows today’s dug and skipped records" : {
+
+    },
+    "Skip" : {
+
+    },
+    "Skip for now" : {
+
+    },
+    "Skip taste setup" : {
+
+    },
+    "Song waveform. Tap to set the clip start." : {
+
+    },
+    "Sort" : {
+
+    },
+    "Sort & filter" : {
+
+    },
+    "Sort and filter" : {
+
+    },
+    "Start listening" : {
+
+    },
+    "STEP %lld" : {
+
+    },
+    "Step %lld of 5" : {
+
+    },
+    "Studio" : {
+
+    },
+    "Submit" : {
+
+    },
+    "Support" : {
+
+    },
+    "Support and rights" : {
+
+    },
+    "Swipe right to dig, swipe left to skip" : {
+
+    },
+    "Takedown" : {
+
+    },
+    "Takedown track" : {
+
+    },
+    "Tap the waveform or use the controls. Only the highlighted 30 seconds uploads." : {
+
+    },
+    "Tap to open" : {
+
+    },
+    "Tap to skip the launch animation" : {
+
+    },
+    "Taste" : {
+
+    },
+    "Terms" : {
+
+    },
+    "Test playback" : {
+
+    },
+    "This form works without an artist account. Use it for copyright notices, intimate-image requests, and pilot support." : {
+
+    },
+    "This permanently removes your account, saved music, profile, and artist uploads." : {
+
+    },
+    "This song is unreleased" : {
+
+    },
+    "Today’s crate" : {
+
+    },
+    "Today’s crate · %lld left" : {
+
+    },
+    "Today’s crate, %lld records left" : {
+
+    },
+    "Track title" : {
+
+    },
+    "Type" : {
+
+    },
+    "Unblock" : {
+
+    },
+    "Undo" : {
+
+    },
+    "undug" : {
+
+    },
+    "undug is for listeners 18 and older." : {
+
+    },
+    "Uploading photo…" : {
+
+    },
+    "Uploading your 30-second clip…" : {
+
+    },
+    "Use listening to personalize picks" : {
+
+    },
+    "Use this 30 seconds" : {
+
+    },
+    "Username" : {
+
+    },
+    "We’ll record a reset request for this email. Check with support if you need the next step during the pilot." : {
+
+    },
+    "What should a reviewer know?" : {
+
+    },
+    "Withdraw" : {
+
+    },
+    "You" : {
+
+    },
+    "You dug %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You dug %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Your clip is ready" : {
+
+    },
+    "Your cover preview" : {
+
+    },
+    "Your crate is ready" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your crate is ready"
+          }
+        }
+      }
+    },
+    "Your Dug crate is empty" : {
+
+    },
+    "Your first song starts here." : {
+
+    },
+    "Your listening, discovery, and account." : {
+
+    },
+    "Your music, your momentum." : {
+
+    },
+    "Your posts" : {
+
+    },
+    "Your sound" : {
+
     }
   },
   "version" : "1.0"

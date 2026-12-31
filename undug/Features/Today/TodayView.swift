@@ -29,9 +29,9 @@ struct TodayView: View {
         crateSettling && !stackLanded && !reduceMotion
     }
 
-    /// Matches the risen top sleeve: 168pt, shifted up and right, tilted 6°.
+    /// Matches the risen square sleeve: 168pt, shifted up and right, tilted 6°.
     private var settleScale: CGFloat { 168 / max(cardWidth, 1) }
-    private let settleOffset = CGSize(width: 10, height: -165)
+    private let settleOffset = CGSize(width: 10, height: -140)
 
     private var crateOpening: Bool {
         model.showCrateOpen && !crateVisible
@@ -143,7 +143,7 @@ struct TodayView: View {
                 GeometryReader { stackGeo in
                     let size = cardSize(in: stackGeo.size)
                     let leftover = max(0, stackGeo.size.height - size.height)
-                    let topInset = max(24, leftover * 0.32)
+                    let topInset = max(24, leftover * 0.5)
                     ZStack {
                     stack(cardSize: size)
                         .scaleEffect(stackStartPose ? settleScale : 1)
@@ -375,15 +375,10 @@ struct TodayView: View {
         let sideMargin: CGFloat = 16
         let fanReserve: CGFloat = 28
         let vinylRoom: CGFloat = 24
-        let maxWidth = max(180, available.width - sideMargin * 2 - fanReserve)
-        let maxHeight = max(240, available.height - vinylRoom)
-        var width = min(maxWidth, maxHeight * 3 / 4)
-        var height = width * 4 / 3
-        if height > maxHeight {
-            height = maxHeight
-            width = height * 3 / 4
-        }
-        return CGSize(width: width, height: height)
+        let maxWidth = max(0, available.width - sideMargin * 2 - fanReserve)
+        let maxHeight = max(0, available.height - vinylRoom)
+        let side = min(maxWidth, maxHeight)
+        return CGSize(width: side, height: side)
     }
 
     private func stack(cardSize: CGSize) -> some View {

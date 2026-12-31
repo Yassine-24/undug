@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct AuthFlow: View {
     @Environment(AppModel.self) private var model
@@ -17,139 +18,287 @@ struct AuthFlow: View {
     var body: some View {
         ZStack {
             UndugBackground()
-            VStack(alignment: .leading, spacing: 16) {
-                WordmarkView(light: true, height: 32)
-                    .padding(.top, 12)
-                switch mode {
-                case .welcome:
-                    welcome
-                case .signup:
-                    signup
-                case .login:
-                    login
-                case .reset:
-                    reset
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    WordmarkView(light: true, height: 32)
+                        .padding(.bottom, mode == .welcome ? 48 : 30)
+                        .padding(.top, 12)
+
+                    if mode != .welcome {
+                        Button {
+                            mode = .welcome
+                            model.lastError = nil
+                        } label: {
+                            Label("Back", systemImage: "arrow.left")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Palette.ivoryMuted)
+                                .frame(minHeight: 44)
+                        }
+                        .padding(.bottom, 14)
+                    }
+
+                    Group {
+                        switch mode {
+                        case .welcome: welcome
+                        case .signup: signup
+                        case .login: login
+                        case .reset: reset
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let error = model.lastError {
+                        Text(error)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Palette.warmHighlight)
+                            .padding(.top, 14)
+                            .accessibilityIdentifier("authError")
+                    }
                 }
-                if let error = model.lastError {
-                    Text(error)
-                        .foregroundStyle(Palette.ivoryMuted)
-                        .accessibilityIdentifier("authError")
-                }
-                Spacer()
+                .frame(maxWidth: 460, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 34)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(24)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
         .sheet(isPresented: $showPrivacy) { LegalDocumentView(kind: .privacy) }
         .sheet(isPresented: $showTerms) { LegalDocumentView(kind: .terms) }
     }
 
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("A daily crate of emerging independent music.")
-                .font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform")
+                    .font(.caption.weight(.bold))
+                Text("INDEPENDENT MUSIC, DAILY")
+                    .font(.caption.weight(.bold))
+                    .tracking(1.3)
+            }
+            .foregroundStyle(Palette.chartreuse)
+            .padding(.bottom, 15)
+
+            Text("Find your next favorite artist.")
+                .font(.system(size: 35, weight: .bold, design: .rounded))
                 .foregroundStyle(Palette.ivory)
-            Text("undug is for listeners 18 and older.")
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 12)
+
+            Text("Open a fresh crate of emerging independent music, picked for your sound.")
+                .font(.body)
                 .foregroundStyle(Palette.ivoryMuted)
-            Spacer()
-            PrimaryButton(title: "Create account") { mode = .signup }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 30)
+
+            PrimaryButton(title: "Create an account") { beginSignup() }
                 .accessibilityIdentifier("createAccount")
-            Button("Log in") { mode = .login }
-                .foregroundStyle(Palette.warmHighlight)
-                .accessibilityIdentifier("goToLogin")
+
+            HStack(spacing: 12) {
+                Rectangle().fill(Palette.sage.opacity(0.24)).frame(height: 1)
+                Text("ALREADY HERE?")
+                    .font(.caption2.weight(.bold))
+                    .tracking(0.8)
+                    .foregroundStyle(Palette.ivoryMuted)
+                    .fixedSize()
+                Rectangle().fill(Palette.sage.opacity(0.24)).frame(height: 1)
+            }
+            .padding(.vertical, 18)
+
+            Button { beginLogin() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "person.crop.circle")
+                    Text("Log in to your account")
+                        .font(.headline)
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                        .font(.subheadline.weight(.bold))
+                }
+                .foregroundStyle(Palette.ivory)
+                .padding(.horizontal, 17)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(Palette.charcoalSoft.opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Palette.sage.opacity(0.24), lineWidth: 1)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("goToLogin")
+            .padding(.bottom, 22)
+
+            Label("For listeners and artists 18 or older", systemImage: "checkmark.shield")
+                .font(.caption)
+                .foregroundStyle(Palette.ivoryMuted)
         }
     }
 
     private var signup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Create account")
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Palette.ivory)
+        VStack(alignment: .leading, spacing: 13) {
+            authHeading("Create your account", subtitle: "Join undug to find music or share your own.")
             field("Email", text: $email, id: "signupEmail")
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
             field("Username", text: $username, id: "signupUsername")
-            Picker("I am a", selection: $role) {
-                Text("Listener").tag("listener")
-                Text("Artist").tag("artist")
+                .textContentType(.username)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("I’m joining as")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.ivoryMuted)
+                Picker("I am a", selection: $role) {
+                    Text("Listener").tag("listener")
+                    Text("Artist").tag("artist")
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("signupRole")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("signupRole")
-            SecureField("Password", text: $password)
-                .textContentType(.newPassword)
-                .padding()
-                .background(Palette.charcoalSoft)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityIdentifier("signupPassword")
+
+            passwordField("Choose a password", id: "signupPassword", contentType: .newPassword)
+
             Toggle(isOn: $ageConfirmed) {
-                Text("I confirm I am 18 or older and agree to the Terms and Privacy Policy")
+                Text("I’m 18 or older and agree to the Terms and Privacy Policy.")
                     .font(.footnote)
                     .foregroundStyle(Palette.ivory)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .tint(Palette.warmHighlight)
+            .tint(Palette.chartreuse)
             .accessibilityIdentifier("ageConfirm")
-            HStack {
+
+            HStack(spacing: 18) {
                 Button("Terms") { showTerms = true }
                 Button("Privacy Policy") { showPrivacy = true }
             }
-            .font(.footnote)
-            PrimaryButton(title: busy ? "Creating…" : "Sign up") {
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Palette.warmHighlight)
+            .padding(.vertical, 1)
+
+            PrimaryButton(title: busy ? "Creating account…" : "Create account") {
                 Task { await submitSignup() }
             }
             .disabled(!ageConfirmed || busy)
+            .opacity(!ageConfirmed || busy ? 0.62 : 1)
             .accessibilityIdentifier("submitSignup")
-            Button("Back") { mode = .welcome }
-                .foregroundStyle(Palette.ivoryMuted)
+
+            accountSwitch(prompt: "Already have an account?", actionTitle: "Log in") { beginLogin() }
+                .padding(.top, 5)
         }
     }
 
     private var login: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Log in")
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Palette.ivory)
+        VStack(alignment: .leading, spacing: 13) {
+            authHeading("Welcome back", subtitle: "Log in to open your crate and pick up where you left off.")
             field("Email", text: $email, id: "loginEmail")
-            SecureField("Password", text: $password)
-                .padding()
-                .background(Palette.charcoalSoft)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityIdentifier("loginPassword")
-            PrimaryButton(title: busy ? "Signing in…" : "Log in") {
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+            passwordField("Password", id: "loginPassword", contentType: .password)
+
+            HStack {
+                Spacer()
+                Button("Forgot password?") { mode = .reset; model.lastError = nil }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.warmHighlight)
+                    .frame(minHeight: 38)
+            }
+            .padding(.top, -10)
+
+            PrimaryButton(title: busy ? "Logging in…" : "Log in") {
                 Task { await submitLogin() }
             }
+            .disabled(busy)
+            .opacity(busy ? 0.68 : 1)
             .accessibilityIdentifier("submitLogin")
-            Button("Forgot password") { mode = .reset }
-                .foregroundStyle(Palette.warmHighlight)
-            Button("Back") { mode = .welcome }
-                .foregroundStyle(Palette.ivoryMuted)
+
+            accountSwitch(prompt: "New to undug?", actionTitle: "Create an account") { beginSignup() }
+                .padding(.top, 5)
         }
     }
 
     private var reset: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Reset password")
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Palette.ivory)
+        VStack(alignment: .leading, spacing: 13) {
+            authHeading("Reset password", subtitle: "Enter the email connected to your undug account.")
             Text("We’ll record a reset request for this email. Check with support if you need the next step during the pilot.")
+                .font(.subheadline)
                 .foregroundStyle(Palette.ivoryMuted)
+                .fixedSize(horizontal: false, vertical: true)
             field("Email", text: $email, id: "resetEmail")
-            PrimaryButton(title: "Request reset") {
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+            PrimaryButton(title: busy ? "Sending request…" : "Request reset") {
                 Task {
                     busy = true
                     await model.requestPasswordReset(email: email)
                     busy = false
                 }
             }
-            Button("Back") { mode = .login }
-                .foregroundStyle(Palette.ivoryMuted)
+            .disabled(busy)
         }
+    }
+
+    private func authHeading(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 31, weight: .bold, design: .rounded))
+                .foregroundStyle(Palette.ivory)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(Palette.ivoryMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 12)
+    }
+
+    private func accountSwitch(prompt: String, actionTitle: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 5) {
+            Text(prompt)
+                .foregroundStyle(Palette.ivoryMuted)
+            Button(actionTitle, action: action)
+                .fontWeight(.bold)
+                .foregroundStyle(Palette.warmHighlight)
+                .accessibilityIdentifier("authAlternateAction")
+        }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
     }
 
     private func field(_ title: String, text: Binding<String>, id: String) -> some View {
         TextField(title, text: text)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .padding()
-            .background(Palette.charcoalSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 15)
+            .frame(minHeight: 52)
+            .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Palette.sage.opacity(0.18), lineWidth: 1)
+            }
             .accessibilityIdentifier(id)
+    }
+
+    private func passwordField(_ title: String, id: String, contentType: UITextContentType) -> some View {
+        SecureField(title, text: $password)
+            .textContentType(contentType)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 15)
+            .frame(minHeight: 52)
+            .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Palette.sage.opacity(0.18), lineWidth: 1)
+            }
+            .accessibilityIdentifier(id)
+    }
+
+    private func beginLogin() {
+        mode = .login
+        model.lastError = nil
+    }
+
+    private func beginSignup() {
+        mode = .signup
+        model.lastError = nil
     }
 
     private func submitSignup() async {

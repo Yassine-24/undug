@@ -8,6 +8,7 @@ struct YouView: View {
     @State private var showAllFavorites = false
     @State private var showAllDug = false
     @State private var showAllFollowing = false
+    @State private var showReviewQueue = false
 
     private var favoriteArtists: [Artist] {
         model.profile.favoriteArtistIDs
@@ -21,6 +22,7 @@ struct YouView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     header
                     statsRow
+                    if model.isReviewerAccount { reviewerCard }
                     favoriteArtistsCard
                     tasteCard
                     if !model.mostDugArtists.isEmpty { mostDugCard }
@@ -52,6 +54,9 @@ struct YouView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showEditProfile) { EditProfileView() }
+            .sheet(isPresented: $showReviewQueue) {
+                NavigationStack { ReviewQueueView() }
+            }
             .sheet(isPresented: $showAllFavorites) {
                 TasteListView(title: "Favorite artists", artists: favoriteArtists, onOpen: { artistToOpen = $0 })
             }
@@ -227,19 +232,53 @@ struct YouView: View {
                     .font(.subheadline)
                     .foregroundStyle(Palette.ivoryMuted)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
                     ForEach(model.profile.favoriteGenres) { genre in
                         Text(genre.title)
-                            .font(.subheadline.weight(.medium))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(Palette.ivory)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
                             .background(Palette.moss.opacity(0.42), in: Capsule())
                     }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
+                .contentMargins(.horizontal, 0)
+                .accessibilityLabel("Your sound genres")
             }
         }
         .padding(.top, 2)
+    }
+
+    private var reviewerCard: some View {
+        Button { showReviewQueue = true } label: {
+            HStack(spacing: 13) {
+                Image(systemName: "checkmark.bubble.fill")
+                    .font(.title3)
+                    .foregroundStyle(Palette.chartreuse)
+                    .frame(width: 42, height: 42)
+                    .background(Palette.moss.opacity(0.28), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Reviewer queue")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.ivory)
+                    Text("Review new songs and listener reports")
+                        .font(.caption)
+                        .foregroundStyle(Palette.ivoryMuted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Palette.sand)
+            }
+            .padding(14)
+            .background(Palette.charcoalSoft.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("openReviewerQueue")
     }
 
     private var mostDugCard: some View {

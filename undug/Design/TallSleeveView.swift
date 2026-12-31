@@ -47,7 +47,7 @@ struct TallSleeveView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .aspectRatio(3.0 / 4.0, contentMode: .fit)
+        .aspectRatio(1, contentMode: .fit)
     }
 
     private func card(size: CGSize) -> some View {
