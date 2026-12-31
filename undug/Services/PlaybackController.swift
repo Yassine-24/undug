@@ -56,6 +56,14 @@ final class PlaybackController {
 
     func preload(track: Track, url: URL?) {
         guard let url else { return }
+        if !url.isFileURL {
+            Task { @MainActor in
+                if let file = await RemoteMediaCache.ensureClip(named: track.clip, remote: url.absoluteString) {
+                    preload(track: track, url: file)
+                }
+            }
+            return
+        }
         let start = max(0, track.excerptStartSeconds)
         audioQueue.async { [weak self] in
             guard let self else { return }
@@ -171,6 +179,15 @@ final class PlaybackController {
         guard let url else {
             failed = true
             setWantsPlayback(false)
+            return
+        }
+        if !url.isFileURL {
+            audioQueue.async { [weak self] in self?.stopPlayerLocked() }
+            Task { @MainActor in
+                let local = await RemoteMediaCache.ensureClip(named: track.clip, remote: url.absoluteString)
+                guard generation == token else { return }
+                load(track: track, url: local, startPlaying: wantsPlayback())
+            }
             return
         }
         let start = excerptStart

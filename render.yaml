@@ -14,6 +14,12 @@ services:
         generateValue: true
       - key: MEDIA_SIGNING_SECRET
         generateValue: true
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: PILOT_MARKET
+        sync: false
       - key: MEDIA_STORE
         value: postgres
       - key: NODE_VERSION

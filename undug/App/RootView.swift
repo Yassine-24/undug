@@ -94,11 +94,16 @@ struct MainTabView: View {
                     YouView()
                 }
             }
-            .padding(.bottom, 84)
-
-            glassTabBar
-                .padding(.bottom, 10)
-                .opacity(model.launchAnimationPending ? 0 : 1)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 6) {
+                if let id = model.playback.currentTrackID, model.playableTrack(id: id) != nil {
+                    PlayerBar()
+                }
+                glassTabBar
+            }
+            .padding(.bottom, 10)
+            .opacity(model.launchAnimationPending ? 0 : 1)
         }
         .background { UndugBackground() }
         .sheet(isPresented: $showSettings) {
@@ -186,5 +191,80 @@ struct MainTabView: View {
                 (tab == .dug ? (model.isArtistAccount ? "tabStudio" : "tabDug") :
                     (tab == .post ? "tabPost" : "tabYou"))
         )
+    }
+}
+
+private struct PlayerBar: View {
+    @Environment(AppModel.self) private var model
+    @State private var expanded = false
+
+    private var active: Track? {
+        guard let id = model.playback.currentTrackID else { return nil }
+        return model.playableTrack(id: id)
+    }
+
+    var body: some View {
+        if let track = active {
+            HStack(spacing: 4) {
+                Button { expanded = true } label: {
+                    HStack(spacing: 12) {
+                        SleeveMedia(sleeve: model.sleeveArt(for: track))
+                            .frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title).font(.subheadline.bold())
+                            Text(model.artist(for: track)?.name ?? "").font(.caption).foregroundStyle(Palette.ivoryMuted)
+                        }.lineLimit(1)
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }.accessibilityHint("Show track details")
+                controls
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.ivory)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.18)))
+            .padding(.horizontal, 14)
+            .sheet(isPresented: $expanded) {
+                NavigationStack {
+                    ScrollView {
+                        if let current = active {
+                            VStack(spacing: 16) {
+                                SleeveMedia(sleeve: model.sleeveArt(for: current))
+                                    .aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 20))
+                                Text(current.title).font(.title2.bold())
+                                if let artist = model.artist(for: current) {
+                                    NavigationLink(artist.name) { ArtistProfileView(artist: artist) }
+                                }
+                                Text([current.crateGenreLabel, current.explicit ? "Explicit" : nil,
+                                      current.unreleased ? "Unreleased" : "Released", current.plannedReleaseDate]
+                                    .compactMap { $0 }.joined(separator: " · ")).font(.subheadline)
+                                if !current.descriptors.isEmpty { Text(current.descriptors.joined(separator: " · ")).font(.caption) }
+                                ProgressView(value: model.playback.progress).tint(Palette.chartreuse)
+                                HStack(spacing: 20) {
+                                    controls
+                                    Button(model.isSaved(current) ? "Dug" : "Dig") { model.toggleSave(current) }
+                                }
+                                if !current.unreleased, let link = current.releaseURL, let url = URL(string: link), url.scheme == "https" {
+                                    Link("Open release", destination: url)
+                                }
+                            }.padding(24)
+                        }
+                    }
+                    .background { UndugBackground() }
+                    .foregroundStyle(Palette.ivory)
+                    .toolbar { Button("Done") { expanded = false } }
+                }.presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        Button { model.togglePlayback() } label: {
+            Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+        }.accessibilityLabel(model.playback.isPlaying ? "Pause" : "Play")
+        Button { model.advanceQueue() } label: {
+            Image(systemName: "forward.fill").frame(width: 44, height: 44)
+        }.accessibilityLabel("Next track").disabled(!model.hasQueueNext)
     }
 }

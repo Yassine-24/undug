@@ -15,19 +15,46 @@ struct ArtistProfileView: View {
     var body: some View {
         ZStack {
             UndugBackground()
+            if let path = artist.backgroundURL {
+                GeometryReader { geo in
+                    AsyncImage(url: URL(string: path)) { image in
+                        image.resizable().scaledToFit()
+                            .frame(width: geo.size.width)
+                            .opacity(0.32)
+                            .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+                    } placeholder: { Color.clear }
+                }.allowsHitTesting(false)
+            }
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    SleeveMedia(sleeve: model.profileArt(for: artist))
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .aspectRatio(1, contentMode: .fit)
-                    Text(artist.name)
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(Palette.ivory)
-                    Text("\(artist.city)  ·  \(artist.genres.joined(separator: " · "))")
-                        .foregroundStyle(Palette.ivoryMuted)
-                    Text(artist.bio)
-                        .foregroundStyle(Palette.ivory)
-
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 16) {
+                        SleeveMedia(sleeve: model.profileArt(for: artist))
+                            .frame(width: 88, height: 88)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(artist.name).font(.title2.bold())
+                                if artist.verified {
+                                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.sand)
+                                        .accessibilityLabel("Verified artist")
+                                }
+                            }
+                            if !artist.city.isEmpty { Label(artist.city, systemImage: "mappin").font(.subheadline) }
+                            if !artist.genres.isEmpty {
+                                Text(artist.genres.joined(separator: " · ")).font(.caption).foregroundStyle(Palette.sand)
+                            }
+                            if artist.weeklyListeners > 0 {
+                                Text(artist.weeklyListeners == 1 ? "1 weekly listener" : "\(artist.weeklyListeners) weekly listeners").font(.caption)
+                            }
+                        }
+                    }.foregroundStyle(Palette.ivory)
+                    if !artist.bio.isEmpty {
+                        Text(artist.bio).font(.subheadline).foregroundStyle(Palette.ivoryMuted)
+                    }
+                    if let raw = artist.links, let url = URL(string: raw), url.scheme == "https", let host = url.host {
+                        Link(destination: url) { Label(host, systemImage: "arrow.up.right") }
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Palette.sand)
+                    }
                     HStack(spacing: 12) {
                         Button {
                             model.toggleFollow(artist)
@@ -41,7 +68,7 @@ struct ArtistProfileView: View {
                                     .font(.headline)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
+                            .padding(.vertical, 11)
                             .foregroundStyle(model.follows.contains(artist.id) ? Palette.ivory : Palette.charcoal)
                             .background(model.follows.contains(artist.id) ? Palette.charcoalSoft : Palette.warmHighlight)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -119,10 +146,10 @@ struct ArtistProfileView: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.top, 8)
                 }
-                .padding(22)
+                .padding(18)
             }
         }
-        .navigationTitle(artist.name)
+        .navigationTitle("Artist")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

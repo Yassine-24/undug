@@ -55,7 +55,24 @@ final class AppModel {
     var crateGestureActive = false
     var artistSetupComplete = false
     var artistStatsCache: [String: (follows: Int, tracks: [ArtistTrackStats])] = [:]
-    private var pendingRemoteDecisions: [(trackID: String, dug: Bool, listenSeconds: Double, requestID: String, batchID: String?, expectedIndex: Int, unavailable: Bool)] = []
+    private struct QueuedDecision: Codable {
+        let trackID: String
+        let dug: Bool
+        let listenSeconds: Double
+        let requestID: String
+        let batchID: String?
+        let expectedIndex: Int
+        let unavailable: Bool
+    }
+    private var refreshVersion = 0
+    private var pendingRemoteDecisions: [QueuedDecision] = [] {
+        didSet {
+            guard let id = currentUser?.id else { return }
+            let key = "pending.queues." + id
+            if pendingRemoteDecisions.isEmpty { UserDefaults.standard.removeObject(forKey: key) }
+            else { UserDefaults.standard.set(try? JSONEncoder().encode(pendingRemoteDecisions), forKey: key) }
+        }
+    }
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -94,7 +111,11 @@ final class AppModel {
         self.crateDecisions = store.loadCrateDecisions(for: DayKey.make())
         self.lastCrateAction = store.loadLastCrateAction()
         self.artistViewEnabled = store.loadArtistView()
+        #if DEBUG
         self.catalog = (try? catalogService.loadCatalog()) ?? CatalogFile(artists: [], tracks: [])
+        #else
+        self.catalog = CatalogFile(artists: [], tracks: [])
+        #endif
         self.signedIn = KeychainStore.loadToken() != nil || ProcessInfo.processInfo.arguments.contains("-undugDemoListener")
         playback.onClipFinished = { [weak self] in
             self?.handleClipFinished()
@@ -110,12 +131,21 @@ final class AppModel {
             usesRemoteCatalog = true
             signedIn = true
         } else {
+            #if DEBUG
             refreshDailySetIfNeeded()
+            #endif
         }
         applyPresentationOverrides()
         restoreFinishedCrateIfNeeded()
         playback.observeInterruptions()
         if let token = KeychainStore.loadToken() {
+            if let owner = profile.email, let cached = UserDefaults.standard.data(forKey: "lastCatalog"),
+               let snapshot = try? JSONDecoder().decode(CachedDay.self, from: cached),
+               snapshot.owner == owner, snapshot.date == dailySet?.dateKey {
+                catalog = snapshot.catalog
+            } else {
+                catalog = CatalogFile(artists: [], tracks: [])
+            }
             APIClient.memoryToken = token
             signedIn = true
             usesRemoteCatalog = true
@@ -190,7 +220,7 @@ final class AppModel {
     }
 
     var finishedCrateCount: Int {
-        dailySet?.trackIDs.count ?? 0
+        todayTracks.count + extraTracks.count
     }
 
     var dugInFinishedCrateCount: Int {
@@ -253,25 +283,29 @@ final class AppModel {
         return track
     }
 
+    var savingTaste = false
     func completeOnboarding(genres: [Genre], artists: [String], personalization: Bool) {
         profile.ageBand = .adult
         profile.favoriteGenres = genres
         profile.favoriteArtistIDs = artists
         profile.behavioralPersonalizationEnabled = personalization
-        profile.onboardingComplete = true
+        profile.onboardingComplete = !usesRemoteCatalog
         persistProfile()
         analytics.log(AnalyticsName.onboardingCompleted, properties: [
             "genres": genres.map(\.rawValue).joined(separator: ","),
             "personalization": profile.behavioralPersonalizationEnabled ? "on" : "off"
         ])
         if usesRemoteCatalog {
+            guard !savingTaste else { return }
+            savingTaste = true
             Task {
-                try? await APIClient.shared.updateProfile([
+                defer { savingTaste = false }
+                do { try await APIClient.shared.updateProfile([
                     "favoriteGenres": genres.map(\.rawValue),
                     "favoriteArtistIds": artists,
                     "personalization": personalization,
                     "onboardingComplete": true
-                ])
+                ]) } catch { lastError = error.localizedDescription; return }
                 await reconcileFromServer()
             }
         } else {
@@ -412,14 +446,10 @@ final class AppModel {
 
     private func enqueueRemoteDecision(trackID: String, dug: Bool) {
         let extras = dailySet?.showingExtras == true
-        pendingRemoteDecisions.append((
-            trackID,
-            dug,
-            playback.activeSeconds,
-            UUID().uuidString,
-            extras ? dailySet?.extraBatchID : dailySet.flatMap { _ in nil },
-            extras ? (lastCrateAction?.index ?? dailySet?.extraCurrentIndex ?? 0) : (lastCrateAction?.index ?? 0),
-            false
+        pendingRemoteDecisions.append(QueuedDecision(
+            trackID: trackID, dug: dug, listenSeconds: playback.activeSeconds,
+            requestID: UUID().uuidString, batchID: extras ? dailySet?.extraBatchID : nil,
+            expectedIndex: lastCrateAction?.index ?? 0, unavailable: false
         ))
         Task { await flushRemoteDecisions() }
     }
@@ -428,24 +458,29 @@ final class AppModel {
         guard !crateSyncing else { return }
         crateSyncing = true
         defer { crateSyncing = false }
-        while !pendingRemoteDecisions.isEmpty {
-            let next = pendingRemoteDecisions.removeFirst()
+        while let next = pendingRemoteDecisions.first {
             do {
                 if let batchID = next.batchID {
                     let extra = next.dug
                         ? try await APIClient.shared.digExtra(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, batchID: batchID, expectedIndex: next.expectedIndex)
                         : try await APIClient.shared.skipExtra(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, batchID: batchID, expectedIndex: next.expectedIndex)
+                    guard pendingRemoteDecisions.first?.requestID == next.requestID else { return }
                     applyRemoteExtras(extra, preserveLocalProgress: true)
                 } else {
                     let crate = next.dug
                         ? try await APIClient.shared.dig(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, expectedIndex: next.expectedIndex)
                         : try await APIClient.shared.skip(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, expectedIndex: next.expectedIndex, unavailable: next.unavailable)
+                    guard pendingRemoteDecisions.first?.requestID == next.requestID else { return }
                     applyRemoteCrate(crate, preserveLocalProgress: true)
                 }
+                pendingRemoteDecisions.removeFirst()
+            } catch APIError.conflict {
+                guard pendingRemoteDecisions.first?.requestID == next.requestID else { return }
+                pendingRemoteDecisions.removeAll()
+                await refreshRemoteCrate(force: true)
+                return
             } catch {
                 lastError = error.localizedDescription
-                pendingRemoteDecisions.insert(next, at: 0)
-                await reconcileFromServer(forceCrate: true)
                 return
             }
         }
@@ -601,7 +636,12 @@ final class AppModel {
     }
 
     func togglePlayback() {
-        if playback.currentTrackID == nil || playback.failed, let track = currentTrack {
+        if playback.failed, let id = playback.currentTrackID, let active = playableTrack(id: id) {
+            Task {
+                if usesRemoteCatalog { await refreshRemoteCatalog() }
+                if playback.currentTrackID == id, playableTrack(id: id) != nil { play(active) }
+            }
+        } else if playback.currentTrackID == nil, let track = currentTrack {
             play(track)
         } else {
             playback.toggle()
@@ -609,11 +649,17 @@ final class AppModel {
         syncPlaybackState()
     }
 
+    private var countedTrack: String?
     func tickListenProgress() {
         syncPlaybackState()
         guard let trackID = playback.currentTrackID,
               let track = tracksByID[trackID] else { return }
+        if playback.activeSeconds < 10 { countedTrack = nil }
         if playback.activeSeconds >= 10 {
+            if usesRemoteCatalog, countedTrack != track.id {
+                countedTrack = track.id
+                Task { try? await APIClient.shared.recordListen(track) }
+            }
             recordFirstListen(for: track, reason: "active_play")
         }
     }
@@ -721,6 +767,10 @@ final class AppModel {
     }
 
     func block(_ artist: Artist) {
+        if let id = playback.currentTrackID, tracksByID[id]?.artistId == artist.id {
+            playback.stop(resetProgress: true)
+            syncPlaybackState()
+        }
         blocked.insert(artist.id)
         store.saveBlocked(blocked)
         follows.remove(artist.id)
@@ -756,7 +806,7 @@ final class AppModel {
         if let remote = remoteClipURLs[track.id] {
             let local = RemoteMediaCache.localClipURL(named: track.clip)
             if FileManager.default.fileExists(atPath: local.path) { return local }
-            Task { _ = await RemoteMediaCache.ensureClip(named: track.clip, remote: remote) }
+            return URL(string: remote)
         }
         return catalogService.clipURL(for: track) ?? MediaLibrary.clipURL(named: (track.clip as NSString).lastPathComponent)
     }
@@ -872,17 +922,19 @@ final class AppModel {
         }
     }
 
-    func saveEditedProfile(displayName: String, username: String, bio: String, genres: [Genre], photo: Data?) async -> String? {
+    func saveEditedProfile(displayName: String, username: String, bio: String, genres: [Genre], favorites: [String], photo: Data?) async -> String? {
         do {
             try await APIClient.shared.updateProfile([
                 "displayName": displayName,
                 "username": username,
                 "bio": bio,
                 "favoriteGenres": genres.map(\.rawValue),
+                "favoriteArtistIds": favorites,
                 "timezone": TimeZone.current.identifier
             ])
             if let photo {
-                try await APIClient.shared.uploadProfilePhoto(photo)
+                if photo.isEmpty { try await APIClient.shared.removePhoto(artist: false) }
+                else { try await APIClient.shared.uploadProfilePhoto(photo) }
             }
             await reconcileFromServer()
             return nil
@@ -893,7 +945,10 @@ final class AppModel {
 
     func handleForeground() {
         if usesRemoteCatalog {
-            Task { await reconcileFromServer(forceCrate: !crateGestureActive && pendingRemoteDecisions.isEmpty) }
+            Task {
+                await flushRemoteDecisions()
+                await reconcileFromServer(forceCrate: !crateGestureActive && pendingRemoteDecisions.isEmpty)
+            }
             return
         }
         let today = DayKey.make()
@@ -972,6 +1027,8 @@ final class AppModel {
 
     func resetPilot() {
         playback.stop(resetProgress: true)
+        pendingRemoteDecisions.removeAll()
+        bonusError = nil
         store.resetAll()
         profile = .empty
         saved = []
@@ -1082,7 +1139,7 @@ final class AppModel {
 
     func digFromRecap(_ track: Track) {
         dig(track)
-        if let index = crateDecisions.firstIndex(where: { $0.trackID == track.id && $0.extras == (dailySet?.showingExtras ?? false) }) {
+        if let index = crateDecisions.firstIndex(where: { $0.trackID == track.id }) {
             crateDecisions[index].dug = true
             persistDecisions()
         }
@@ -1100,10 +1157,17 @@ final class AppModel {
     }
 
     func recapDecisions(dug: Bool) -> [CrateDecision] {
-        let extras = dailySet?.showingExtras ?? false
-        if dug { return CrateRecapLogic.dug(crateDecisions, extras: extras) }
-        return CrateRecapLogic.skipped(crateDecisions, extras: extras)
+        allDailyDecisions.filter { $0.dug == dug }
     }
+
+    var allDailyDecisions: [CrateDecision] {
+        (todayTracks + extraTracks).compactMap { track in
+            crateDecisions.last { $0.trackID == track.id }
+        }
+    }
+
+    var hasQueueNext: Bool { playAllActive && !playAllQueue.isEmpty }
+    func advanceQueue() { if hasQueueNext { handleClipFinished() } }
 
     var libraryArtists: [Artist] {
         var ids: [String] = []
@@ -1445,6 +1509,11 @@ final class AppModel {
             launchAnimationPending = false
             LaunchRuntime.finished = true
         }
+        #if DEBUG
+        if args.contains("-undugPausedPlayer"), let track = currentTrack {
+            playback.currentTrackID = track.id
+        }
+        #endif
         if args.contains("-undugShowRecap"), var dailySet {
             dailySet.currentIndex = dailySet.activeIDs.count
             dailySet.recapSeen = true
@@ -1538,7 +1607,7 @@ final class AppModel {
                 dailySet.currentIndex += 1
             }
             if usesRemoteCatalog {
-                pendingRemoteDecisions.append((trackID, false, 0, UUID().uuidString, dailySet.showingExtras ? dailySet.extraBatchID : nil, dailySet.showingExtras ? dailySet.extraCurrentIndex - 1 : dailySet.currentIndex - 1, true))
+                pendingRemoteDecisions.append(QueuedDecision(trackID: trackID, dug: false, listenSeconds: 0, requestID: UUID().uuidString, batchID: dailySet.showingExtras ? dailySet.extraBatchID : nil, expectedIndex: dailySet.activeIndex - 1, unavailable: true))
             }
         }
         self.dailySet = dailySet
@@ -1548,14 +1617,14 @@ final class AppModel {
         }
     }
 
-    func signUp(email: String, username: String, password: String, ageConfirmed: Bool, role: String) async {
+    func signUp(email: String, username: String, password: String, ageConfirmed: Bool, role: String, code: String, invite: String) async {
         lastError = nil
         guard ageConfirmed else {
             lastError = "Confirm you are 18 or older and agree to the Terms and Privacy Policy."
             return
         }
         do {
-            let response = try await APIClient.shared.signup(email: email, username: username, password: password, role: role)
+            let response = try await APIClient.shared.signup(email: email, username: username, password: password, role: role, code: code, invite: invite)
             APIClient.memoryToken = response.token
             KeychainStore.saveToken(response.token)
             applyAuth(response.user)
@@ -1589,6 +1658,12 @@ final class AppModel {
     }
 
     func logOut() {
+        refreshVersion += 1
+        UserDefaults.standard.removeObject(forKey: "lastCatalog")
+        resetPilot()
+        remoteClipURLs = [:]
+        remoteArtworkURLs = [:]
+        catalog = CatalogFile(artists: [], tracks: [])
         KeychainStore.clearToken()
         APIClient.memoryToken = nil
         currentUser = nil
@@ -1602,7 +1677,6 @@ final class AppModel {
 
     func deleteAccount() async throws {
         try await APIClient.shared.deleteAccount()
-        resetPilot()
         logOut()
     }
 
@@ -1612,18 +1686,34 @@ final class AppModel {
 
     func reconcileFromServer(forceCrate: Bool = true) async {
         guard usesRemoteCatalog || KeychainStore.loadToken() != nil else { return }
+        refreshVersion += 1
+        let version = refreshVersion
         do {
             try? await APIClient.shared.updateProfile(["timezone": TimeZone.current.identifier])
             let state = try await APIClient.shared.state()
+            guard version == refreshVersion, usesRemoteCatalog, currentUser == nil || currentUser?.id == state.user.id else { return }
+            let restoring = currentUser == nil
             applyAuth(state.user)
+            if restoring, let data = UserDefaults.standard.data(forKey: "pending.queues." + state.user.id),
+               let queue = try? JSONDecoder().decode([QueuedDecision].self, from: data), !queue.isEmpty {
+                pendingRemoteDecisions = queue
+                Task { await flushRemoteDecisions() }
+            }
             profile.favoriteGenres = state.profile.favoriteGenres.compactMap(Genre.parse)
             profile.favoriteArtistIDs = state.profile.favoriteArtistIds
             profile.behavioralPersonalizationEnabled = state.profile.personalization
             profile.onboardingComplete = state.profile.onboardingComplete
+            if profile.onboardingComplete { UserDefaults.standard.removeObject(forKey: "taste." + state.user.id) }
             profile.artistIdentityID = state.artistId
             profile.artistInviteUnlocked = state.user.role == "artist" || state.user.role == "admin"
             profile.displayName = state.profile.displayName ?? ""
             profile.bio = state.profile.bio ?? ""
+            let photo = ((state.profile.photoKey ?? "") as NSString).lastPathComponent
+            await RemoteMediaCache.ensureArtwork(named: photo, remote: state.profile.photoURL)
+            if profile.photoFileName != photo, !profile.photoFileName.isEmpty {
+                try? FileManager.default.removeItem(at: RemoteMediaCache.localClipURL(named: profile.photoFileName))
+            }
+            profile.photoFileName = photo
             notificationsEnabled = state.profile.notificationsEnabled
             store.saveNotificationsEnabled(notificationsEnabled)
             artistViewEnabled = state.user.role == "artist" || state.user.role == "admin"
@@ -1639,15 +1729,21 @@ final class AppModel {
             serverStreak = state.streak
             await refreshRemoteCatalog()
             await refreshArtistWorkspace()
-            if forceCrate, !crateGestureActive, pendingRemoteDecisions.isEmpty {
+            guard version == refreshVersion else { return }
+            if forceCrate, !crateGestureActive, pendingRemoteDecisions.isEmpty, !crateSyncing {
                 if let crate = state.crate {
-                    applyRemoteCrate(crate, preserveLocalProgress: false)
+                    applyRemoteCrate(crate, preserveLocalProgress: true)
+                    if let batch = state.extras?.last {
+                        applyRemoteExtras(batch, preserveLocalProgress: true)
+                    }
                     showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty && crate.currentIndex == 0
                     applyFinishedCratePresentation()
                 } else if state.profile.onboardingComplete {
                     await refreshRemoteCrate(force: true)
                 }
             }
+        } catch APIError.unauthorized {
+            if version == refreshVersion { logOut(); lastError = "Sign in again to continue." }
         } catch {
             lastError = error.localizedDescription
         }
@@ -1691,9 +1787,9 @@ final class AppModel {
         }
     }
 
-    func completeArtistSetup(name: String, bio: String, genres: [Genre], links: String, photo: Data?) async -> String? {
+    func completeArtistSetup(name: String, city: String, bio: String, genres: [Genre], links: String, photo: Data?) async -> String? {
         do {
-            try await APIClient.shared.updateArtistProfile(bio: bio, name: name, links: links, genres: genres.map(\.rawValue))
+            try await APIClient.shared.updateArtistProfile(city: city, bio: bio, name: name, links: links, genres: genres.map(\.rawValue))
             if let photo {
                 try await APIClient.shared.uploadArtistPhoto(photo)
             }
@@ -1726,7 +1822,17 @@ final class AppModel {
 
     func refreshRemoteCatalog() async {
         do {
+            let owner = currentUser?.id
             let remote = try await APIClient.shared.catalog()
+            guard owner == currentUser?.id, usesRemoteCatalog else { return }
+            let retained = Set(remote.artists.map { ($0.artwork as NSString).lastPathComponent }
+                + remote.tracks.map { ($0.clip as NSString).lastPathComponent }
+                + remote.tracks.compactMap { $0.coverArt.map { ($0 as NSString).lastPathComponent } })
+            let previousIDs = Set(catalog.tracks.map(\.id))
+            let previous = Set(catalog.artists.map(\.artwork) + catalog.tracks.map(\.clip) + catalog.tracks.compactMap(\.coverArt))
+            for name in previous.subtracting(retained) where !name.isEmpty && UUID(uuidString: (name as NSString).deletingPathExtension) != nil {
+                try? FileManager.default.removeItem(at: RemoteMediaCache.localClipURL(named: name))
+            }
             remoteClipURLs = Dictionary(uniqueKeysWithValues: remote.tracks.compactMap { track in
                 guard let url = track.clipURL else { return nil }
                 return (track.id, url)
@@ -1737,7 +1843,7 @@ final class AppModel {
             })
             catalog = CatalogFile(
                 artists: remote.artists.map {
-                    Artist(id: $0.id, name: $0.name, city: $0.city, bio: $0.bio, genres: $0.genres, weeklyListeners: $0.weeklyListeners, verified: $0.verified, artwork: ($0.artwork as NSString).lastPathComponent, links: $0.links)
+                    Artist(id: $0.id, name: $0.name, city: $0.city, bio: $0.bio, genres: $0.genres, weeklyListeners: $0.weeklyListeners, verified: $0.verified, artwork: ($0.artwork as NSString).lastPathComponent, links: $0.links, backgroundURL: $0.backgroundURL)
                 },
                 tracks: remote.tracks.map {
                     Track(
@@ -1760,6 +1866,10 @@ final class AppModel {
                     )
                 }
             )
+            if let id = playback.currentTrackID, playableTrack(id: id) == nil, previousIDs.contains(id) {
+                playback.stop(resetProgress: true)
+                syncPlaybackState()
+            }
             for artist in remote.artists {
                 await RemoteMediaCache.ensureArtwork(named: (artist.artwork as NSString).lastPathComponent, remote: artist.artworkURL)
             }
@@ -1767,10 +1877,10 @@ final class AppModel {
                 if let cover = track.coverArt {
                     await RemoteMediaCache.ensureArtwork(named: (cover as NSString).lastPathComponent, remote: track.coverURL)
                 }
-                _ = await RemoteMediaCache.ensureClip(named: track.clip, remote: track.clipURL)
+
             }
             if usesRemoteCatalog {
-                // Account-scoped library state is applied from /state during reconcile.
+                cacheDay()
             } else {
                 if let savedRemote = try? await APIClient.shared.dug() { saved = savedRemote; store.saveSaved(saved) }
                 if let followRemote = try? await APIClient.shared.follows() { follows = Set(followRemote); store.saveFollows(follows) }
@@ -1780,6 +1890,30 @@ final class AppModel {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    private struct CachedDay: Codable {
+        let owner: String
+        let date: String
+        let catalog: CatalogFile
+    }
+
+    private func cacheDay() {
+        guard let owner = currentUser?.email, let day = dailySet else { return }
+        let ids = Set(day.trackIDs + day.extraTrackIDs)
+        let tracks = catalog.tracks.filter { ids.contains($0.id) }
+        guard !tracks.isEmpty else {
+            if ids.isEmpty { UserDefaults.standard.removeObject(forKey: "lastCatalog") }
+            return
+        }
+        let artistIDs = Set(tracks.map(\.artistId))
+        let artists = catalog.artists.filter { artistIDs.contains($0.id) }.map { artist in
+            var copy = artist
+            copy.backgroundURL = nil
+            return copy
+        }
+        let snapshot = CachedDay(owner: owner, date: day.dateKey, catalog: CatalogFile(artists: artists, tracks: tracks))
+        UserDefaults.standard.set(try? JSONEncoder().encode(snapshot), forKey: "lastCatalog")
     }
 
     func refreshRemoteCrate(force: Bool) async {
@@ -1796,25 +1930,36 @@ final class AppModel {
         }
     }
 
+    var requestingBonus = false
+    var bonusError: String?
     func requestExtras() async {
-        guard usesRemoteCatalog else { return }
+        guard usesRemoteCatalog, !requestingBonus, dailySet?.extraBatchID == nil, crateIsFinished else { return }
+        requestingBonus = true
+        defer { requestingBonus = false }
+        bonusError = nil
+        let deadline = Date().addingTimeInterval(5)
+        Task { await flushRemoteDecisions() }
         while !pendingRemoteDecisions.isEmpty || crateSyncing {
+            if Date() > deadline || Task.isCancelled {
+                bonusError = "Still syncing your picks. Try again in a moment."
+                return
+            }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         do {
-            let batch = try await APIClient.shared.extras(requestID: UUID().uuidString, count: 8)
+            let batch = try await APIClient.shared.extras(requestID: UUID().uuidString, count: 2)
             applyRemoteExtras(batch, preserveLocalProgress: false)
             showRecap = false
             showCrateFinish = false
             if let track = currentTrack { play(track) }
         } catch {
-            lastError = error.localizedDescription
+            bonusError = error.localizedDescription
         }
     }
 
     private func applyRemoteExtras(_ batch: ExtraBatchResponse, preserveLocalProgress: Bool) {
-        guard var dailySet else { return }
-        if preserveLocalProgress, dailySet.extraBatchID == batch.batchId, dailySet.extraCurrentIndex > batch.currentIndex {
+        guard var dailySet, dailySet.dateKey == batch.dateKey else { return }
+        if preserveLocalProgress, dailySet.extraBatchID == batch.batchId, dailySet.extraTrackIDs == batch.trackIDs, dailySet.extraCurrentIndex > batch.currentIndex {
             return
         }
         dailySet.extraTrackIDs = batch.trackIDs
@@ -1824,6 +1969,7 @@ final class AppModel {
         dailySet.recapSeen = dailySet.extraCurrentIndex >= batch.trackIDs.count
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
+        cacheDay()
         crateDecisions.removeAll { $0.extras }
         crateDecisions.append(contentsOf: (batch.decisions ?? []).map {
             CrateDecision(trackID: $0.trackID, dug: $0.action == "dig", listenSeconds: $0.listenSeconds, extras: true)
@@ -1832,7 +1978,7 @@ final class AppModel {
     }
 
     private func applyRemoteCrate(_ crate: CrateResponse, preserveLocalProgress: Bool = false) {
-        if preserveLocalProgress, let dailySet, dailySet.dateKey == crate.dateKey, dailySet.currentIndex > crate.currentIndex {
+        if preserveLocalProgress, let dailySet, dailySet.dateKey == crate.dateKey, dailySet.trackIDs == crate.trackIDs, dailySet.currentIndex > crate.currentIndex {
             return
         }
         let set = DailySet(
@@ -1845,13 +1991,16 @@ final class AppModel {
             showingExtras: dailySet?.dateKey == crate.dateKey ? (dailySet?.showingExtras ?? false) : false,
             recapSeen: crate.recapSeen
         )
+        let bonus = dailySet?.dateKey == crate.dateKey ? crateDecisions.filter { $0.extras } : []
         dailySet = set
         store.saveDailySet(set)
         rememberCrate(set)
         crateDayKey = crate.dateKey
+        cacheDay()
         crateDecisions = (crate.decisions ?? []).map {
             CrateDecision(trackID: $0.trackID, dug: $0.action == "dig", listenSeconds: $0.listenSeconds, extras: false)
         }
+        crateDecisions.append(contentsOf: bonus)
         persistDecisions()
         if crate.opened {
             store.saveCrateOpenedDay(crate.dateKey)

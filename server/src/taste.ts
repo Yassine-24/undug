@@ -124,6 +124,8 @@ function titleCaseGenre(genre: string): string {
   return genre;
 }
 
+import { references as referenceGenres } from "./references.js";
+
 export function artistReferenceScore(
   candidate: TasteTrack,
   favoriteArtistIDs: string[],
@@ -134,6 +136,12 @@ export function artistReferenceScore(
   let best = 0;
   let compared = false;
   for (const artistId of references) {
+    const genres = Object.hasOwn(referenceGenres,artistId) ? referenceGenres[artistId] : undefined;
+    if (genres) {
+      compared = true;
+      best = Math.max(best, signupScore(candidate,genres));
+      continue;
+    }
     const tracks = catalog.filter((track) => track.artistId === artistId);
     if (!tracks.length) continue;
     compared = true;

@@ -6,6 +6,7 @@ struct ArtistSetupFlow: View {
     @Environment(AppModel.self) private var model
     @State private var name = ""
     @State private var bio = ""
+    @State private var city = ""
     @State private var links = ""
     @State private var genres: Set<Genre> = []
     @State private var photoItem: PhotosPickerItem?
@@ -23,8 +24,9 @@ struct ArtistSetupFlow: View {
                 }
                 Section("Artist") {
                     TextField("Artist name", text: $name)
+                    TextField("City or hometown", text: $city)
                     TextField("Bio", text: $bio, axis: .vertical)
-                    TextField("Links", text: $links)
+                    TextField("Artist profile link (https://)", text: $links)
                         .textInputAutocapitalization(.never)
                 }
                 Section("Photo") {
@@ -72,19 +74,12 @@ struct ArtistSetupFlow: View {
             .onAppear {
                 if name.isEmpty { name = model.currentUser?.username ?? "" }
             }
-            .onChange(of: photoItem) { _, item in
-                Task { await importPhoto(item) }
+            .squareCrop($photoItem) { jpeg in
+                preview = UIImage(data: jpeg)
+                photoData = jpeg
             }
         }
         .accessibilityIdentifier("artistSetup")
-    }
-
-    private func importPhoto(_ item: PhotosPickerItem?) async {
-        guard let item, let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data),
-              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
-        preview = image
-        photoData = jpeg
     }
 
     private func save() async {
@@ -92,6 +87,7 @@ struct ArtistSetupFlow: View {
         defer { busy = false }
         error = await model.completeArtistSetup(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            city: city.trimmingCharacters(in: .whitespacesAndNewlines),
             bio: bio.trimmingCharacters(in: .whitespacesAndNewlines),
             genres: Array(genres),
             links: links.trimmingCharacters(in: .whitespacesAndNewlines),

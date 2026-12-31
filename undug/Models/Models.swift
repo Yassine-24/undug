@@ -5,6 +5,15 @@ enum Genre: String, Codable, CaseIterable, Identifiable, Hashable {
     case rnb = "R&B"
     case alternativeHipHop = "alternative hip-hop"
     case edm = "EDM"
+    case trap = "Trap"
+    case pop = "Pop"
+    case indie = "Indie"
+    case rock = "Rock"
+    case afrobeats = "Afrobeats"
+    case latinurbano = "Latin urbano"
+    case house = "House"
+    case country = "Country"
+
 
     var id: String { rawValue }
 
@@ -14,6 +23,7 @@ enum Genre: String, Codable, CaseIterable, Identifiable, Hashable {
         case .rnb: return "R&B"
         case .alternativeHipHop: return "alternative hip-hop"
         case .edm: return "EDM"
+        default: return rawValue
         }
     }
 
@@ -22,7 +32,13 @@ enum Genre: String, Codable, CaseIterable, Identifiable, Hashable {
         case .rap: return [.alternativeHipHop, .rnb]
         case .rnb: return [.rap, .alternativeHipHop]
         case .alternativeHipHop: return [.rap, .rnb, .edm]
-        case .edm: return [.alternativeHipHop]
+        case .edm: return [.alternativeHipHop, .house]
+        case .house: return [.edm]
+        case .trap: return [.rap, .rnb]
+        case .pop: return [.indie, .rnb]
+        case .indie: return [.rock, .pop]
+        case .rock, .country: return [.indie]
+        case .afrobeats, .latinurbano: return [.pop, .rnb]
         }
     }
 
@@ -66,6 +82,7 @@ struct ReviewerArtistProfile: Codable, Hashable {
     var verified: Bool
     var artwork: String
     var artworkURL: String?
+    var backgroundURL: String?
     var links: String?
 
     var artist: Artist {
@@ -78,7 +95,7 @@ struct ReviewerArtistProfile: Codable, Hashable {
             weeklyListeners: weeklyListeners,
             verified: verified,
             artwork: artwork,
-            links: links
+            links: links, backgroundURL: backgroundURL
         )
     }
 }
@@ -114,6 +131,7 @@ struct Artist: Identifiable, Codable, Hashable {
     /// Profile photo filename. Empty when the artist has not added one.
     var artwork: String
     var links: String? = nil
+    var backgroundURL: String? = nil
 }
 
 enum SleeveFill: Equatable, Hashable {
@@ -472,6 +490,7 @@ struct Submission: Identifiable, Codable, Hashable {
     var rightsAttested: Bool
     var contributors: String
     var sampleDisclosure: String
+    var releaseURL: String? = nil
     var clipFileName: String
     var clipURL: String? = nil
     /// Optional track cover. Empty when the artist did not add one.
@@ -488,7 +507,7 @@ struct Submission: Identifiable, Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, artistID, title, primaryGenre, secondaryGenre, descriptors, explicit
         case unreleased, plannedReleaseDate, bio, rightsAttested, contributors, sampleDisclosure
-        case clipFileName, clipURL, artworkFileName, artworkURL, coverURL, profilePhotoFileName, artistProfile, excerptStartSeconds, status, reviewerNote, createdAt
+        case releaseURL, clipFileName, clipURL, artworkFileName, artworkURL, coverURL, profilePhotoFileName, artistProfile, excerptStartSeconds, status, reviewerNote, createdAt
     }
 
     init(
@@ -556,6 +575,7 @@ struct Submission: Identifiable, Codable, Hashable {
         rightsAttested = try container.decode(Bool.self, forKey: .rightsAttested)
         contributors = try container.decode(String.self, forKey: .contributors)
         sampleDisclosure = try container.decode(String.self, forKey: .sampleDisclosure)
+        releaseURL = try container.decodeIfPresent(String.self, forKey: .releaseURL)
         clipFileName = try container.decode(String.self, forKey: .clipFileName)
         clipURL = try container.decodeIfPresent(String.self, forKey: .clipURL)
         artworkFileName = try container.decodeIfPresent(String.self, forKey: .artworkFileName) ?? ""
@@ -584,6 +604,7 @@ struct Submission: Identifiable, Codable, Hashable {
         try container.encode(rightsAttested, forKey: .rightsAttested)
         try container.encode(contributors, forKey: .contributors)
         try container.encode(sampleDisclosure, forKey: .sampleDisclosure)
+        try container.encodeIfPresent(releaseURL, forKey: .releaseURL)
         try container.encode(clipFileName, forKey: .clipFileName)
         try container.encodeIfPresent(clipURL, forKey: .clipURL)
         try container.encode(artworkFileName, forKey: .artworkFileName)
@@ -622,5 +643,84 @@ enum DayKey {
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
+    }
+}
+
+// Independent sound references. These never enter the playable catalog.
+enum TasteDirectory {
+    static let artists: [Artist] = [
+        Artist(id: "ref-drake", name: "Drake", city: "", bio: "", genres: ["rap", "R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-kendrick-lamar", name: "Kendrick Lamar", city: "", bio: "", genres: ["rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-j-cole", name: "J. Cole", city: "", bio: "", genres: ["rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-future", name: "Future", city: "", bio: "", genres: ["rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-cardi-b", name: "Cardi B", city: "", bio: "", genres: ["rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-sza", name: "SZA", city: "", bio: "", genres: ["R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-brent-faiyaz", name: "Brent Faiyaz", city: "", bio: "", genres: ["R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-summer-walker", name: "Summer Walker", city: "", bio: "", genres: ["R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-the-weeknd", name: "The Weeknd", city: "", bio: "", genres: ["R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-giveon", name: "Giveon", city: "", bio: "", genres: ["R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-tyler-the-creator", name: "Tyler, the Creator", city: "", bio: "", genres: ["alternative hip-hop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-denzel-curry", name: "Denzel Curry", city: "", bio: "", genres: ["alternative hip-hop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-jid", name: "JID", city: "", bio: "", genres: ["alternative hip-hop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-doechii", name: "Doechii", city: "", bio: "", genres: ["alternative hip-hop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-vince-staples", name: "Vince Staples", city: "", bio: "", genres: ["alternative hip-hop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-calvin-harris", name: "Calvin Harris", city: "", bio: "", genres: ["EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-zedd", name: "Zedd", city: "", bio: "", genres: ["EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-martin-garrix", name: "Martin Garrix", city: "", bio: "", genres: ["EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-skrillex", name: "Skrillex", city: "", bio: "", genres: ["EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-fred-again", name: "Fred again..", city: "", bio: "", genres: ["EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-don-toliver", name: "Don Toliver", city: "", bio: "", genres: ["Trap", "rap", "R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-travis-scott", name: "Travis Scott", city: "", bio: "", genres: ["Trap", "rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-gunna", name: "Gunna", city: "", bio: "", genres: ["Trap", "rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-lil-uzi-vert", name: "Lil Uzi Vert", city: "", bio: "", genres: ["Trap", "rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-young-thug", name: "Young Thug", city: "", bio: "", genres: ["Trap", "rap"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-ariana-grande", name: "Ariana Grande", city: "", bio: "", genres: ["Pop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-billie-eilish", name: "Billie Eilish", city: "", bio: "", genres: ["Pop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-sabrina-carpenter", name: "Sabrina Carpenter", city: "", bio: "", genres: ["Pop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-dua-lipa", name: "Dua Lipa", city: "", bio: "", genres: ["Pop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-olivia-rodrigo", name: "Olivia Rodrigo", city: "", bio: "", genres: ["Pop"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-clairo", name: "Clairo", city: "", bio: "", genres: ["Indie"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-tame-impala", name: "Tame Impala", city: "", bio: "", genres: ["Indie"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-the-mar-as", name: "The Marías", city: "", bio: "", genres: ["Indie"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-steve-lacy", name: "Steve Lacy", city: "", bio: "", genres: ["Indie", "R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-arctic-monkeys", name: "Arctic Monkeys", city: "", bio: "", genres: ["Indie"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-paramore", name: "Paramore", city: "", bio: "", genres: ["Rock"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-linkin-park", name: "Linkin Park", city: "", bio: "", genres: ["Rock"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-foo-fighters", name: "Foo Fighters", city: "", bio: "", genres: ["Rock"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-deftones", name: "Deftones", city: "", bio: "", genres: ["Rock"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-green-day", name: "Green Day", city: "", bio: "", genres: ["Rock"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-tems", name: "Tems", city: "", bio: "", genres: ["Afrobeats", "R&B"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-rema", name: "Rema", city: "", bio: "", genres: ["Afrobeats"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-burna-boy", name: "Burna Boy", city: "", bio: "", genres: ["Afrobeats"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-ayra-starr", name: "Ayra Starr", city: "", bio: "", genres: ["Afrobeats"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-wizkid", name: "Wizkid", city: "", bio: "", genres: ["Afrobeats"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-bad-bunny", name: "Bad Bunny", city: "", bio: "", genres: ["Latin urbano"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-karol-g", name: "Karol G", city: "", bio: "", genres: ["Latin urbano"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-feid", name: "Feid", city: "", bio: "", genres: ["Latin urbano"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-j-balvin", name: "J Balvin", city: "", bio: "", genres: ["Latin urbano"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-rauw-alejandro", name: "Rauw Alejandro", city: "", bio: "", genres: ["Latin urbano"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-disclosure", name: "Disclosure", city: "", bio: "", genres: ["House", "EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-fisher", name: "FISHER", city: "", bio: "", genres: ["House", "EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-peggy-gou", name: "Peggy Gou", city: "", bio: "", genres: ["House", "EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-dom-dolla", name: "Dom Dolla", city: "", bio: "", genres: ["House", "EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-chris-lake", name: "Chris Lake", city: "", bio: "", genres: ["House", "EDM"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-zach-bryan", name: "Zach Bryan", city: "", bio: "", genres: ["Country"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-kacey-musgraves", name: "Kacey Musgraves", city: "", bio: "", genres: ["Country"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-luke-combs", name: "Luke Combs", city: "", bio: "", genres: ["Country"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-megan-moroney", name: "Megan Moroney", city: "", bio: "", genres: ["Country"], weeklyListeners: 0, verified: false, artwork: ""),
+        Artist(id: "ref-shaboozey", name: "Shaboozey", city: "", bio: "", genres: ["Country"], weeklyListeners: 0, verified: false, artwork: ""),
+    ]
+
+    static func matches(_ genres: Set<Genre>, search: String, selected: Set<String>) -> [Artist] {
+        let groups = Genre.allCases.filter(genres.contains).map { genre in
+            artists.filter { $0.genres.contains(genre.rawValue) }
+        }
+        var seen = Set<String>()
+        var ranked = artists.filter { selected.contains($0.id) }
+        for index in 0..<(groups.map(\.count).max() ?? 0) {
+            for group in groups where group.indices.contains(index) { ranked.append(group[index]) }
+        }
+        return (ranked + artists).filter { seen.insert($0.id).inserted &&
+            (search.isEmpty || $0.name.range(of: search, options: [.caseInsensitive, .diacriticInsensitive]) != nil) }
     }
 }

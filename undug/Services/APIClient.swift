@@ -30,6 +30,7 @@ struct APIProfile: Codable, Equatable {
     var notificationsEnabled: Bool
     var displayName: String?
     var bio: String?
+    var photoKey: String?
     var photoURL: String?
     var timezone: String?
     var artistView: Bool?
@@ -50,6 +51,7 @@ struct AccountState: Codable {
     var user: APIUser
     var profile: APIProfile
     var artistId: String?
+    var extras: [ExtraBatchResponse]?
     var crate: CrateResponse?
     var saved: [SavedRecord]
     var follows: [String]
@@ -141,6 +143,7 @@ struct RemoteArtistDTO: Codable {
     var verified: Bool
     var artwork: String
     var artworkURL: String?
+    var backgroundURL: String?
     var links: String?
 }
 
@@ -152,10 +155,13 @@ struct RemoteCatalogDTO: Codable {
 enum APIError: LocalizedError {
     case message(String)
     case offline
+    case unauthorized
+    case conflict(String)
 
     var errorDescription: String? {
         switch self {
-        case .message(let text): return text
+        case .message(let text), .conflict(let text): return text
+        case .unauthorized: return "Sign in again to continue."
         case .offline: return "Can't reach undug right now. Check the connection and try again."
         }
     }
@@ -167,7 +173,15 @@ final class APIClient {
     private let session = URLSession.shared
     private let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer().decode(String.self)
+            let parser = ISO8601DateFormatter()
+            parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = parser.date(from: value) { return date }
+            parser.formatOptions = [.withInternetDateTime]
+            if let date = parser.date(from: value) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid timestamp"))
+        }
         return decoder
     }()
 
@@ -181,12 +195,20 @@ final class APIClient {
         }
     }
 
-    func signup(email: String, username: String, password: String, role: String) async throws -> AuthResponse {
+    func requestSignup(_ email: String) async throws {
+        let _: OKResponse = try await send("/auth/signup-request", method: "POST", body: ["email":email], authed: false)
+    }
+
+    func reset(email: String, code: String, password: String) async throws {
+        let _: OKResponse = try await send("/auth/reset", method: "POST", body: ["email":email,"code":code,"password":password], authed: false)
+    }
+
+    func signup(email: String, username: String, password: String, role: String, code: String, invite: String) async throws -> AuthResponse {
         try await send("/auth/signup", method: "POST", body: [
             "email": email,
             "username": username,
             "password": password,
-            "ageConfirmed": true,
+            "ageConfirmed": true, "code": code, "invite": invite,
             "role": role
         ], authed: false)
     }
@@ -224,6 +246,17 @@ final class APIClient {
         let _: ProfileWrap = try await send("/profile", method: "PUT", body: body, authed: true)
     }
 
+    func removePhoto(artist: Bool) async throws {
+        let _: OKResponse = try await send(artist ? "/artist/photo" : "/profile/photo", method: "DELETE", body: nil, authed: true)
+    }
+
+    func updateArtistBackground(_ jpeg: Data?) async throws {
+        if let jpeg { try await uploadPhoto(path: "/artist/background", data: jpeg) }
+        else {
+            let _: OKResponse = try await send("/artist/background", method: "DELETE", body: nil, authed: true)
+        }
+    }
+
     func uploadProfilePhoto(_ data: Data) async throws {
         try await uploadPhoto(path: "/profile/photo", data: data)
     }
@@ -242,6 +275,12 @@ final class APIClient {
 
     func openCrate() async throws {
         let _: OKResponse = try await send("/crate/open", method: "POST", body: [:], authed: true)
+    }
+
+    func recordListen(_ track: Track) async throws {
+        let _: OKResponse = try await send("/listens", method: "POST", body: [
+            "artistId": track.artistId, "trackId": track.id, "activeSeconds": 10
+        ], authed: true)
     }
 
     func dig(trackID: String, listenSeconds: Double, requestID: String? = nil, batchID: String? = nil, expectedIndex: Int? = nil) async throws -> CrateResponse {
@@ -349,8 +388,9 @@ final class APIClient {
         return wrap.artistId
     }
 
-    func updateArtistProfile(bio: String? = nil, name: String? = nil, links: String? = nil, genres: [String]? = nil) async throws {
+    func updateArtistProfile(city: String? = nil, bio: String? = nil, name: String? = nil, links: String? = nil, genres: [String]? = nil) async throws {
         var body: [String: Any] = [:]
+        if let city { body["city"] = city }
         if let bio { body["bio"] = bio }
         if let name { body["name"] = name }
         if let links { body["links"] = links }
@@ -438,8 +478,11 @@ final class APIClient {
         guard let url = URL(string: urlString) else { throw APIError.offline }
         let (temp, response) = try await session.download(from: url)
         try throwIfNeeded(data: Data(), response: response)
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: temp, to: destination)
+        do { try FileManager.default.moveItem(at: temp, to: destination) }
+        catch {
+            // Preloading and tapping Play can finish the same immutable asset concurrently.
+            if !FileManager.default.fileExists(atPath: destination.path) { throw error }
+        }
     }
 
     private struct OKResponse: Codable { var ok: Bool? }
@@ -509,6 +552,8 @@ final class APIClient {
         guard (200..<300).contains(http.statusCode) else {
             if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let message = object["error"] as? String {
+                if http.statusCode == 401 && message == "Sign in required" { throw APIError.unauthorized }
+                if http.statusCode == 409 { throw APIError.conflict(message) }
                 throw APIError.message(message)
             }
             throw APIError.message("Request failed")

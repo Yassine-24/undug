@@ -12,7 +12,7 @@ struct YouView: View {
 
     private var favoriteArtists: [Artist] {
         model.profile.favoriteArtistIDs
-            .compactMap { model.artistsByID[$0] }
+            .compactMap { id in model.artistsByID[id] ?? TasteDirectory.artists.first { $0.id == id } }
             .filter { !model.blocked.contains($0.id) }
     }
 
@@ -23,10 +23,10 @@ struct YouView: View {
                     header
                     statsRow
                     if model.isReviewerAccount { reviewerCard }
-                    favoriteArtistsCard
-                    tasteCard
                     if !model.mostDugArtists.isEmpty { mostDugCard }
                     followingCard
+                    tasteCard
+                    favoriteArtistsCard
                 }
                 .padding(20)
                 .padding(.bottom, 24)
@@ -58,7 +58,7 @@ struct YouView: View {
                 NavigationStack { ReviewQueueView() }
             }
             .sheet(isPresented: $showAllFavorites) {
-                TasteListView(title: "Favorite artists", artists: favoriteArtists, onOpen: { artistToOpen = $0 })
+                NavigationStack { List(favoriteArtists) { Text($0.name) }.navigationTitle("Favorite artists") }
             }
             .sheet(isPresented: $showAllDug) {
                 TasteListView(title: "Most dug", artists: model.mostDugArtists.map(\.artist), onOpen: { artistToOpen = $0 })
@@ -159,66 +159,17 @@ struct YouView: View {
                     .foregroundStyle(Palette.warmHighlight)
                 }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(favoriteArtists) { artist in
-                            Button {
-                                artistToOpen = artist
-                            } label: {
-                                favoriteArtistTile(artist)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(artist.name), favorite artist")
-                            .accessibilityIdentifier("favorite-\(artist.id)")
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .contentMargins(.trailing, 4, for: .scrollContent)
-            }
-        }
-        .padding(.top, 2)
-    }
-
-    private func favoriteArtistTile(_ artist: Artist) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Group {
-                if let image = MediaLibrary.artwork(named: artist.artwork) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    ZStack {
-                        LinearGradient(
-                            colors: [Palette.moss, Palette.charcoalSoft],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        Text(AppModel.monogram(artist.name))
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(Palette.ivory)
-                    }
+                ForEach(favoriteArtists.prefix(5)) { artist in
+                    Text(artist.name).foregroundStyle(Palette.ivory).frame(minHeight: 32)
                 }
             }
-            .frame(width: 104, height: 104)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            Text(artist.name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.ivory)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .frame(width: 104, alignment: .leading)
-            Text(artist.genres.first ?? "Artist")
-                .font(.caption)
-                .foregroundStyle(Palette.ivoryMuted)
-                .lineLimit(1)
-                .frame(width: 104, alignment: .leading)
         }
-        .contentShape(Rectangle())
     }
 
     private var tasteCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Your sound")
+                Text("Genres")
                     .font(.headline)
                     .foregroundStyle(Palette.ivory)
                 Spacer()
@@ -289,13 +240,11 @@ struct YouView: View {
                     artistToOpen = row.artist
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "opticaldisc")
-                            .foregroundStyle(Palette.sand)
-                            .frame(width: 22)
+                        SleeveMedia(sleeve: model.profileArt(for: row.artist)).frame(width: 34, height: 34).clipShape(Circle())
                         Text(row.artist.name)
                             .foregroundStyle(Palette.ivory)
                         Spacer()
-                        Text("\(row.count) digs")
+                        Text(row.count == 1 ? "1 dig" : "\(row.count) digs")
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(Palette.ivoryMuted)
                     }
@@ -321,6 +270,7 @@ struct YouView: View {
                         artistToOpen = artist
                     } label: {
                         HStack {
+                            SleeveMedia(sleeve: model.profileArt(for: artist)).frame(width: 34, height: 34).clipShape(Circle())
                             Text(artist.name).foregroundStyle(Palette.ivory)
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(Palette.ivoryMuted)

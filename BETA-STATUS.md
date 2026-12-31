@@ -1,0 +1,29 @@
+# undug beta handoff
+
+**Local build verified. Hold invitations.** No production deploy, data change, live email, provider connection or TestFlight upload occurred. See [the launch plan](BETA-PLAN.md) for the original design and acceptance criteria.
+
+## What changed
+
+- Signup checks a six-digit email code inside the account transaction. It creates no placeholder user. A failed invitation or username conflict rolls back the transaction. There is no separate proof exchange. Keep password login, require 18+ confirmation and require a single-use artist invite. Existing unverified listeners and artists must verify through password recovery. Recovery invalidates previous sessions.
+- Today stores the latest day’s catalog metadata and queued decisions. The API returns daily and bonus state together. The first timezone used for a crate stays attached to the pilot profile. Up to five daily picks and one bonus of up to two protect five distinct fresh artists for tomorrow. Offline replay still requires cached audio. The recap combines both groups in order.
+- Onboarding includes 12 genres and 60 searchable, editable reference artists. The server scores their genre associations independently of the playable catalog. Spotify and Apple Music remain disabled. There is no live integration or provider import.
+- The player stays above the tabs while a track is active. Tap the artwork or title for details. Next advances a queued playlist. It is disabled when no next track exists. You shows Most dug, Following, Genres and plain favorite names.
+- Artist setup and editing include city, name, genres, bio and one HTTPS profile link. Studio includes a separate square background and photo. The image editor supports pan and zoom. Postgres keeps one compressed master up to 1536 pixels. Replacement and removal delete unreferenced photo bytes in the same transaction. Filesystem deployments lack equivalent object cleanup.
+- Admin and Swift review show artist and track information. The artist receives a rejection note. Approval publishes the clip, title, both genres, tags, explicit flag, release state, date, approved link and cover. Without a cover the card uses the artist portrait. Rights declarations, sample disclosure and contributor review details stay in moderation. Verification and weekly listener counts are system-controlled. The catalog calculates weekly unique listeners from recorded ten-second plays.
+
+## Verified locally
+
+- All seven migrations applied to a clean temporary PostgreSQL cluster. Server TypeScript and admin production builds passed. All 28 server tests passed against a fresh database. Email transport was mocked. The audio fixture is 30 seconds of generated silence.
+- Tests cover OTP replay and expiry, invalid invitations, recovery, photo cleanup, invalid audio, byte ranges, moderation, rejection, resubmission, withdrawal, account deletion, taste matching, early bonus denial, concurrent grants, shortage and restoring decisions.
+- Chromium exercised the local reviewer portal with a test account and populated review fields. It loaded audio metadata, opened the artist profile, approved the clip and verified the resulting track. The fixture had no custom cover. API tests separately checked portrait fallback and background URLs.
+- All 17 Swift tests passed on an iPhone 17 simulator. The unsigned generic iOS Release build passed. Visual checks used demo data and a simulated paused state. The simulator’s demo crate size differs from the server pilot.
+- A local PostgreSQL dump restored into a separate database. Cleanup removed 28 fixture artists and tracks from that copy. A second dry run reported zero demo rows. This proves the local procedure only.
+
+## Before inviting listeners
+
+1. Confirm production credential rotation, backup retention, restore access, server capacity, alerts, approved market and eligibility. Review draft terms, privacy and artist rights with qualified reviewers. The market setting filters catalog and ranking. It does not establish where a listener resides. Public profile edits are live and need an agreed moderation process.
+2. Configure a verified Resend sender with MAIL_FROM and RESEND_API_KEY, strong JWT_SECRET and MEDIA_SIGNING_SECRET, PUBLIC_BASE_URL, CORS_ORIGIN, MEDIA_STORE=postgres and PILOT_MARKET. The local market default is US. Test delivery and recovery across real mailboxes before cutting over. Existing clients require an update. Review proxy rate limits and ensure the old client has a migration path.
+3. Follow [deployment notes](DEPLOY.md) on staging. Migrate before starting the new API. Keep demo seeding off. Create artist invitations in admin. Verify backups and inspect the dry run before removing demo material. Run npm run pilot:inventory from server to estimate seven days by genre using cleared submissions with Postgres audio. Confirm rights and actual playback separately. Recruit artists to close shortages.
+4. Retest signup, first crate, failed sync, midnight, account switching, two real devices, denial of blocked content, expired URLs, long text, interruptions, real audio, custom covers, artist editing and the entire review loop on signed builds. The intermittent empty Today report still needs confirmation under real network conditions. Confirm all removal and privacy workflows and evaluate storage at scale. A historical orphan sweep, full production monitoring and device-level performance measurements remain outstanding.
+5. Verify TestFlight signing, review information and distribution settings. Begin with a small invited group. Stop expansion on authentication failures, empty eligible crates, content leaks or failed withdrawals. Review retention and artist coverage before widening to 25–50 listeners.
+6. Keep manual selection available. Obtain approval for each provider use case and test with real accounts before enabling any connection. Do not treat a successful sign-in as proof of a permitted or useful ranking signal.

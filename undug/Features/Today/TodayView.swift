@@ -48,7 +48,7 @@ struct TodayView: View {
             } else if model.showRecap && !crateOpening {
                 CrateRecapView()
             } else if model.crateIsFinished && !crateOpening {
-                crateDoneState
+                CrateRecapView()
             } else if model.currentTrack != nil || crateOpening {
                 crate
             } else {
@@ -113,9 +113,7 @@ struct TodayView: View {
                 }
             }
         }
-        .onChange(of: model.playback.activeSeconds) { _, _ in
-            model.tickListenProgress()
-        }
+
     }
 
     private var finishSleeves: [SleeveArt] {
@@ -548,7 +546,6 @@ struct TodayView: View {
     private var controlPill: some View {
         let artist = model.currentTrack.flatMap { model.artist(for: $0) }
         let following = artist.map { model.follows.contains($0.id) } ?? false
-        let playing = model.playback.isPlaying
         return HStack(spacing: 28) {
             Button {
                 model.undoLastCrateAction()
@@ -561,13 +558,11 @@ struct TodayView: View {
             .accessibilityLabel("Undo")
             .accessibilityIdentifier("undoCrate")
 
-            Button {
-                model.togglePlayback()
-            } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.title2.weight(.bold))
+            if model.playback.currentTrackID != model.currentTrack?.id, let track = model.currentTrack {
+                Button { model.play(track) } label: {
+                    Image(systemName: "play.fill").font(.title2.weight(.bold))
+                }.accessibilityLabel("Play this pick")
             }
-            .accessibilityLabel(playing ? "Pause" : "Play")
 
             Button {
                 if let artist {
@@ -598,9 +593,14 @@ struct TodayView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
+            if model.dailySet?.trackIDs.isEmpty != true {
+                Text(model.lastError ?? "Loading today’s crate…").foregroundStyle(Palette.ivory)
+                Button("Retry") { Task { await model.reconcileFromServer() } }
+            } else {
             Text("No cleared picks are ready for this crate.")
                 .foregroundStyle(Palette.ivory)
                 .multilineTextAlignment(.center)
+            }
             if let note = model.remainingSupplyNote {
                 Text(note)
                     .foregroundStyle(Palette.ivoryMuted)
@@ -610,31 +610,6 @@ struct TodayView: View {
         .padding(28)
     }
 
-    private var crateDoneState: some View {
-        VStack(spacing: 16) {
-            Text("Crate done")
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Palette.ivory)
-            Text("Come back tomorrow for a new crate.")
-                .foregroundStyle(Palette.ivoryMuted)
-            Button("See recap") {
-                model.showRecap = true
-            }
-            .font(.headline)
-            .foregroundStyle(Palette.warmHighlight)
-            .accessibilityIdentifier("openCrateRecap")
-            if model.usesRemoteCatalog {
-                Button("Keep digging") {
-                    Task { await model.requestExtras() }
-                }
-                .font(.headline)
-                .foregroundStyle(Palette.ivory)
-                .accessibilityIdentifier("requestExtras")
-            }
-        }
-        .padding(28)
-        .accessibilityIdentifier("crateDone")
-    }
 }
 
 private struct FlyAway {

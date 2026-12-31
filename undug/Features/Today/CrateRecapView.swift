@@ -25,18 +25,23 @@ struct CrateRecapView: View {
                         .foregroundStyle(Palette.ivory)
                 }
 
-                recapSection(title: "Dug", decisions: model.recapDecisions(dug: true), dugSection: true)
-                recapSection(title: "Skipped", decisions: model.recapDecisions(dug: false), dugSection: false)
+                ForEach(model.allDailyDecisions) { decision in
+                    if let track = model.playableTrack(id: decision.trackID), let artist = model.artist(for: track) {
+                        recapRow(track: track, artist: artist, decision: decision, dugSection: decision.dug)
+                    }
+                }
 
                 Text("New crate drops tomorrow")
                     .font(.subheadline)
                     .foregroundStyle(Palette.ivoryMuted)
-                if model.usesRemoteCatalog {
+                if let error = model.bonusError { Text(error).font(.footnote).foregroundStyle(Palette.sand) }
+                if model.usesRemoteCatalog && model.dailySet?.extraBatchID == nil {
                     Button("Keep digging") {
                         Task { await model.requestExtras() }
                     }
                     .font(.headline)
                     .foregroundStyle(Palette.warmHighlight)
+                    .disabled(model.requestingBonus)
                     .accessibilityIdentifier("requestExtras")
                 }
             }
@@ -47,26 +52,6 @@ struct CrateRecapView: View {
         .accessibilityIdentifier("crateRecap")
         .sheet(item: $artistToOpen) { artist in
             NavigationStack { ArtistProfileView(artist: artist) }
-        }
-    }
-
-    private func recapSection(title: String, decisions: [CrateDecision], dugSection: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Palette.ivory)
-            if decisions.isEmpty {
-                Text(dugSection ? "Nothing dug in this crate." : "No skips in this crate.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.ivoryMuted)
-            } else {
-                ForEach(decisions) { decision in
-                    if let track = model.playableTrack(id: decision.trackID) ?? model.tracksByID[decision.trackID],
-                       let artist = model.artist(for: track) {
-                        recapRow(track: track, artist: artist, decision: decision, dugSection: dugSection)
-                    }
-                }
-            }
         }
     }
 
@@ -84,6 +69,7 @@ struct CrateRecapView: View {
                 Button(artist.name) { artistToOpen = artist }
                     .font(.caption)
                     .foregroundStyle(Palette.ivoryMuted)
+                if decision.extras { Text("Dug deeper").font(.caption2.bold()).foregroundStyle(Palette.sand) }
                 if decision.barelyHeard {
                     Text("barely heard")
                         .font(.caption2.weight(.semibold))

@@ -14,6 +14,8 @@ Do not commit connection strings, `.env` files, or admin passwords.
    - `JWT_SECRET` — a long random string
    - `MEDIA_SIGNING_SECRET` — a long random string
    - `MEDIA_STORE=postgres`
+   - Set `RESEND_API_KEY` and a verified `MAIL_FROM` sender. Never expose them to the client. Test delivery on staging before requiring verification.
+   - Set `PILOT_MARKET` to the single cleared two-letter market. Restrict tester eligibility separately.
    - `PUBLIC_BASE_URL` — the public Render URL, for signed media links
    - `CORS_ORIGIN` — comma-separated browser origins, trimmed. Example: `https://undugadmin.netlify.app,https://undug-admin.onrender.com,http://localhost:5173`
    - `PERSONALIZED_PICKS` — `1` enables the picks-v2 ranker. Set `0` to keep the previous ranker for new draws. Issued crates stay unchanged either way.
@@ -24,7 +26,7 @@ Do not commit connection strings, `.env` files, or admin passwords.
 8. Create the first admin from a trusted machine with `DATABASE_URL` set:
    - `ADMIN_EMAIL=admin@undug.app ADMIN_PASSWORD=... npm run admin:create`
 9. Before a public launch, remove demo rows:
-   - `npm run seed:remove-demo`
+   - Run `npm run seed:remove-demo` to preview, verify a restorable backup, then use `npm run seed:remove-demo -- --apply`.
 
 `render.yaml` is included as a starting point. Point `DATABASE_URL` at the database you intend to use.
 

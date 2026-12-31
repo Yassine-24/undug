@@ -239,6 +239,12 @@ struct ArtistStudioView: View {
                                 .disabled(withdrawingSubmissionID == submission.id)
                         }
                     }
+                    if submission.status == .rejected, let note = submission.reviewerNote, !note.isEmpty {
+                        Text("Reviewer feedback").font(.caption.bold()).foregroundStyle(Palette.sand)
+                        Text(note).font(.subheadline).foregroundStyle(Palette.ivory)
+                        Text("Make the changes and submit a new clip for review.")
+                            .font(.caption).foregroundStyle(Palette.ivoryMuted)
+                    }
                     if submission.status == .pending {
                         Text("A reviewer will check the clip before it appears in crates.")
                             .font(.caption)
@@ -275,11 +281,14 @@ struct ArtistSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var name = ""
     @State private var bio = ""
+    @State private var genres: Set<Genre> = []
+    @State private var city = ""
     @State private var links = ""
     @State private var photoItem: PhotosPickerItem?
     @State private var message: String?
     @State private var saving = false
     @State private var uploadingPhoto = false
+    @State private var backgroundItem: PhotosPickerItem?
 
     private var artist: Artist? {
         model.artistsByID[model.profile.artistIdentityID ?? "vela-room"]
@@ -291,10 +300,11 @@ struct ArtistSettingsView: View {
                 TextField("Artist name", text: $name)
                     .textInputAutocapitalization(.words)
                     .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                TextField("Bio", text: $bio, axis: .vertical)
+                TextField("City or hometown", text: $city)
+                    TextField("Bio", text: $bio, axis: .vertical)
                     .lineLimit(3...6)
                     .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                TextField("Artist links", text: $links)
+                TextField("Artist profile link (https://)", text: $links)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
@@ -303,6 +313,13 @@ struct ArtistSettingsView: View {
                 Text("ARTIST PROFILE")
                     .foregroundStyle(Palette.sand)
             }
+            Section {
+                ForEach(Genre.allCases) { genre in
+                    Toggle(genre.title, isOn: Binding(get: { genres.contains(genre) }, set: { selected in
+                        if selected { genres.insert(genre) } else { genres.remove(genre) }
+                    }))
+                }
+            } header: { Text("Genres") }
             Section {
                 if let artist, let image = MediaLibrary.artwork(named: artist.artwork) {
                     HStack(spacing: 12) {
@@ -321,10 +338,25 @@ struct ArtistSettingsView: View {
                 }
                 .disabled(uploadingPhoto)
                 .listRowBackground(Palette.charcoalSoft.opacity(0.82))
+                if let artist, !artist.artwork.isEmpty {
+                    Button("Remove artist photo", role: .destructive) {
+                        Task { await importPhoto(nil) }
+                    }.disabled(uploadingPhoto)
+                }
             } header: {
                 Text("PHOTO")
                     .foregroundStyle(Palette.sand)
             }
+            Section("Artist background") {
+                if let path = artist?.backgroundURL {
+                    AsyncImage(url: URL(string: path)) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: { ProgressView() }.frame(height: 88)
+                    Button("Remove background", role: .destructive) { Task { await saveBackground(nil) } }
+                }
+                PhotosPicker("Choose square background", selection: $backgroundItem, matching: .images)
+            }.disabled(uploadingPhoto)
+            .squareCrop($backgroundItem, avatar: false) { jpeg in Task { await saveBackground(jpeg) } }
             Section {
                 Button {
                     Task { await save() }
@@ -356,9 +388,11 @@ struct ArtistSettingsView: View {
             name = artist?.name ?? ""
             bio = artist?.bio ?? ""
             links = artist?.links ?? ""
+            city = artist?.city ?? ""
+            genres = Set((artist?.genres ?? []).compactMap(Genre.init(rawValue:)))
         }
-        .onChange(of: photoItem) { _, item in
-            Task { await importPhoto(item) }
+        .squareCrop($photoItem) { jpeg in
+            Task { await importPhoto(jpeg) }
         }
     }
 
@@ -366,7 +400,7 @@ struct ArtistSettingsView: View {
         saving = true
         defer { saving = false }
         do {
-            try await APIClient.shared.updateArtistProfile(bio: bio, name: name, links: links)
+            try await APIClient.shared.updateArtistProfile(city: city, bio: bio, name: name, links: links, genres: genres.map(\.rawValue).sorted())
             await model.refreshRemoteCatalog()
             message = "Saved."
         } catch {
@@ -374,16 +408,24 @@ struct ArtistSettingsView: View {
         }
     }
 
-    private func importPhoto(_ item: PhotosPickerItem?) async {
-        guard let item, let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data),
-              let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
+    private func saveBackground(_ jpeg: Data?) async {
         uploadingPhoto = true
         defer { uploadingPhoto = false }
         do {
-            try await APIClient.shared.uploadArtistPhoto(jpeg)
+            try await APIClient.shared.updateArtistBackground(jpeg)
             await model.refreshRemoteCatalog()
-            message = "Photo saved."
+            message = "Saved."
+        } catch { message = error.localizedDescription }
+    }
+
+    private func importPhoto(_ jpeg: Data?) async {
+        uploadingPhoto = true
+        defer { uploadingPhoto = false }
+        do {
+            if let jpeg { try await APIClient.shared.uploadArtistPhoto(jpeg) }
+            else { try await APIClient.shared.removePhoto(artist: true) }
+            await model.refreshRemoteCatalog()
+            message = jpeg == nil ? "Photo removed." : "Photo saved."
         } catch {
             message = error.localizedDescription
         }
@@ -404,6 +446,11 @@ struct PostSongFlow: View {
     @State private var coverData: Data?
     @State private var coverName = ""
     @State private var title = ""
+    @State private var primary = ""
+    @State private var secondary = ""
+    @State private var descriptors = ""
+    @State private var credits = ""
+    @State private var releaseLink = ""
     @State private var sampleDisclosure = ""
     @State private var hasReleaseDate = false
     @State private var unreleased = true
@@ -525,8 +572,8 @@ struct PostSongFlow: View {
                     }
                 }
             }
-            .onChange(of: coverItem) { _, item in
-                Task { await importCover(item) }
+            .squareCrop($coverItem, avatar: false) { jpeg in
+                importCover(jpeg)
             }
         }
         .accessibilityIdentifier("postSongFlow")
@@ -716,8 +763,23 @@ struct PostSongFlow: View {
                         .textInputAutocapitalization(.words)
                         .accessibilityIdentifier("postTrackTitle")
                 }
+                Picker("Genre", selection: $primary) {
+                    Text("Artist default (\(model.artistsByID[model.profile.artistIdentityID ?? ""]?.genres.first ?? "rap"))").tag("")
+                    ForEach(Genre.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Picker("Secondary genre", selection: $secondary) {
+                    Text("None").tag("")
+                    ForEach(Genre.allCases.filter { $0.rawValue != previewGenre }) { Text($0.title).tag($0.rawValue) }
+                }
+                .onChange(of: primary) { _, _ in if secondary == previewGenre { secondary = "" } }
+                TextField("Sound tags, separated by commas", text: $descriptors)
+                TextField("Contributors (defaults to artist name)", text: $credits)
                 Toggle("This song is unreleased", isOn: $unreleased)
                     .tint(Palette.chartreuse)
+                if !unreleased {
+                    TextField("Release link (https://)", text: $releaseLink)
+                        .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                }
                 Toggle("Add a release date", isOn: $hasReleaseDate)
                     .tint(Palette.chartreuse)
                 if hasReleaseDate {
@@ -777,7 +839,8 @@ struct PostSongFlow: View {
     }
 
     private var previewGenre: String {
-        model.artistsByID[model.profile.artistIdentityID ?? ""]?.genres.first ?? Genre.rap.rawValue
+        if !primary.isEmpty { return primary }
+        return model.artistsByID[model.profile.artistIdentityID ?? ""]?.genres.first ?? Genre.rap.rawValue
     }
 
     private var previewSleeve: SleeveArt {
@@ -813,9 +876,7 @@ struct PostSongFlow: View {
         await post()
     }
 
-    private func importCover(_ item: PhotosPickerItem?) async {
-        guard let item, let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
-        let jpeg = image.jpegData(compressionQuality: 0.86)
+    private func importCover(_ jpeg: Data?) {
         coverData = jpeg
         let name = "cover-\(UUID().uuidString).jpg"
         if let jpeg {
@@ -859,6 +920,8 @@ struct PostSongFlow: View {
         coverData = nil
         coverName = ""
         title = ""
+        releaseLink = ""
+        primary = ""; secondary = ""; descriptors = ""; credits = ""
         sampleDisclosure = ""
         rights = false
         unreleased = true
@@ -879,15 +942,16 @@ struct PostSongFlow: View {
             try await APIClient.shared.submitClip(
                 fields: [
                     "title": title,
-                    "primaryGenre": artist?.genres.first ?? Genre.rap.rawValue,
-                    "secondaryGenre": "",
-                    "descriptors": "",
+                    "primaryGenre": previewGenre,
+                    "releaseURL": unreleased ? "" : releaseLink,
+                    "secondaryGenre": secondary,
+                    "descriptors": descriptors,
                     "explicit": explicit ? "true" : "false",
                     "unreleased": unreleased ? "true" : "false",
                     "plannedReleaseDate": hasReleaseDate ? ReleaseLabel.stamp(releaseDate) : "",
                     "bio": artist?.bio ?? "",
                     "rightsAttested": "true",
-                    "contributors": artist?.name ?? "Artist",
+                    "contributors": credits.isEmpty ? (artist?.name ?? "Artist") : credits,
                     "sampleDisclosure": sampleDisclosure.trimmingCharacters(in: .whitespacesAndNewlines),
                     "excerptStartSeconds": "0"
                 ],

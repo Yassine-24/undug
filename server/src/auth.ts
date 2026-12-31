@@ -12,12 +12,13 @@ export interface AuthUser {
   username: string;
   role: Role;
   banned: boolean;
+  session_version?: number;
 }
 
 const secret = () => process.env.JWT_SECRET ?? "dev-jwt-secret-change-me";
 
 export function signToken(user: AuthUser): string {
-  return jwt.sign({ sub: user.id, role: user.role }, secret(), { expiresIn: "30d" });
+  return jwt.sign({ sub: user.id, role: user.role, version:user.session_version ?? 0 }, secret(), { expiresIn: "30d" });
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -36,10 +37,10 @@ export async function userFromRequest(request: FastifyRequest): Promise<AuthUser
   const header = request.headers.authorization;
   if (!header?.startsWith("Bearer ")) return null;
   try {
-    const payload = jwt.verify(header.slice(7), secret()) as { sub: string };
+    const payload = jwt.verify(header.slice(7), secret()) as { sub: string; version?:number };
     const result = await query<AuthUser>(
-      "SELECT id, email, username, role, banned FROM users WHERE id = $1",
-      [payload.sub],
+      "SELECT id, email, username, role, banned FROM users WHERE id = $1 AND session_version=$2 AND (verified_at IS NOT NULL OR role IN ('admin','reviewer'))",
+      [payload.sub,payload.version ?? 0],
     );
     const user = result.rows[0];
     if (!user || user.banned) return null;

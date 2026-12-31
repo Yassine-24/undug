@@ -2,10 +2,19 @@ import SwiftUI
 
 struct OnboardingFlow: View {
     @Environment(AppModel.self) private var model
+    @State private var search = ""
     @State private var step = 0
     @State private var genres: Set<Genre> = []
     @State private var artists: Set<String> = []
     @State private var personalization = true
+
+    private struct Draft: Codable, Equatable {
+        let step: Int
+        let genres: Set<Genre>
+        let artists: Set<String>
+        let personalization: Bool
+    }
+    private var draft: Draft { Draft(step: step, genres: genres, artists: artists, personalization: personalization) }
 
     var body: some View {
         ZStack {
@@ -23,6 +32,18 @@ struct OnboardingFlow: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: step)
+        .task(id: model.currentUser?.id) {
+            guard let id = model.currentUser?.id, let data = UserDefaults.standard.data(forKey: "taste." + id),
+                  let saved = try? JSONDecoder().decode(Draft.self, from: data) else { return }
+            step = saved.step
+            genres = saved.genres
+            artists = saved.artists
+            personalization = saved.personalization
+        }
+        .onChange(of: draft) { _, value in
+            guard let id = model.currentUser?.id else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: "taste." + id)
+        }
     }
 
     private var welcome: some View {
@@ -53,12 +74,13 @@ struct OnboardingFlow: View {
     }
 
     private var genreStep: some View {
-        onboardingChrome(title: "Favorite genres", subtitle: "Pick any that fit. You can skip and hear a mix of the pilot genres.") {
-            FlowChips(genres: Genre.allCases, selected: genres) { genre in
-                if genres.contains(genre) { genres.remove(genre) } else { genres.insert(genre) }
-                Haptics.select()
+        onboardingChrome(title: "1 of 3 · Favorite genres", subtitle: "Pick any that fit. You can skip and hear a mix of the pilot genres.") {
+            ScrollView {
+                FlowChips(genres: Genre.allCases, selected: genres) { genre in
+                    if genres.contains(genre) { genres.remove(genre) } else { genres.insert(genre) }
+                    Haptics.select()
+                }
             }
-            Spacer()
             PrimaryButton(title: "Continue") { step = 2 }
             Button("Skip taste setup") {
                 genres = []
@@ -73,17 +95,20 @@ struct OnboardingFlow: View {
     }
 
     private var artistStep: some View {
-        onboardingChrome(title: "Artists you already like", subtitle: "Optional. These names help the first crate, and they are not treated as follows.") {
+        onboardingChrome(title: "2 of 3 · Artists you like", subtitle: "Optional. These names help the first crate, and they are not treated as follows.") {
+            TextField("Search all artists", text: $search)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+            Text("\(artists.count) selected · \(genres.isEmpty ? "All genres" : "Your genres first")").font(.caption)
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(model.catalog.artists.prefix(12)) { artist in
+                    ForEach(TasteDirectory.matches(genres, search: search, selected: artists)) { artist in
                         Button {
                             if artists.contains(artist.id) { artists.remove(artist.id) } else { artists.insert(artist.id) }
                             Haptics.select()
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                SleeveImage(artworkName: artist.artwork, cornerRadius: 12, monogram: AppModel.monogram(artist.name))
-                                    .frame(height: 110)
+                                if artists.contains(artist.id) { Image(systemName: "checkmark.circle.fill") }
                                 Text(artist.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Palette.ivory)
@@ -112,7 +137,7 @@ struct OnboardingFlow: View {
 
     private var personalizationStep: some View {
         onboardingChrome(
-            title: "Learn from listening",
+            title: "3 of 3 · Learn from listening",
             subtitle: "undug can use saves, follows, and revisits to shape later crates. You can change this later."
         ) {
             Toggle(isOn: $personalization) {
@@ -124,13 +149,15 @@ struct OnboardingFlow: View {
             .background(Palette.charcoalSoft)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             Spacer()
-            PrimaryButton(title: "Open today’s crate") {
+            if let error = model.lastError { Text(error).font(.footnote).foregroundStyle(Palette.sand) }
+            PrimaryButton(title: model.savingTaste ? "Saving…" : "Open today’s crate") {
                 model.completeOnboarding(
                     genres: Array(genres),
                     artists: Array(artists),
                     personalization: personalization
                 )
             }
+            .disabled(model.savingTaste)
             .accessibilityIdentifier("finishOnboarding")
             Button("Back") { step = 2 }
                 .foregroundStyle(Palette.ivoryMuted)

@@ -7,6 +7,7 @@ process.env.JWT_SECRET ??= "test-jwt-secret";
 process.env.MEDIA_SIGNING_SECRET ??= "test-media-secret";
 process.env.MEDIA_STORE ??= "postgres";
 
+import { issue } from "./mail.js";
 const { app } = await import("../src/index.js");
 
 type Auth = { token: string; user: { id: string } };
@@ -60,6 +61,7 @@ async function signup(suffix: string): Promise<Auth> {
     method: "POST",
     url: "/auth/signup",
     payload: {
+      ...await issue(app,suffix),
       email: `${suffix}@example.com`,
       username: suffix,
       password: "password1",
@@ -96,6 +98,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  await pool.end();
 });
 
 test("restart mid-crate does not yield extra picks", async () => {

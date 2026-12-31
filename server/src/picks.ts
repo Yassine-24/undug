@@ -33,7 +33,7 @@ export async function drawDailyPicks(
   now: Date,
 ): Promise<{ ids: string[]; rankingVersion: string | null; tasteRevision: number; seed: string | null; picks?: Array<RankTrack & { category?: "close" | "adjacent" | "wildcard" | null; exposure?: boolean }>; catalog?: Array<RankTrack & { durationSeconds?: number }> }> {
   const catalog = await loadCatalog(client);
-  const count = dailyCount(new Set(catalog.tracks.filter((track) => track.status === "approved").map((track) => track.artistId)).size);
+  const count = Math.min(5, dailyCount(new Set(catalog.tracks.filter((track) => track.status === "approved").map((track) => track.artistId)).size));
   if (!personalizedPicksEnabled()) {
     const { buildCrate } = await import("./ranking.js");
     const profile = await loadLegacyProfile(client, userId);
@@ -83,11 +83,14 @@ export async function drawExtraPicks(
   const catalog = await loadCatalog(client);
   const assigned = await assignedToday(client, userId, day);
   const profile = await loadTasteForUser(client, userId, now);
+  const fresh = catalog.tracks.filter(t => t.status === "approved" && !profile.blocked.has(t.artistId)
+    && !assigned.tracks.has(t.id) && !profile.heard[t.id]);
+  count = Math.min(count, Math.max(0,new Set(fresh.map(t=>t.artistId)).size - 5));
   const seed = `${userId}|${day}|${batchId}|${RANKING_VERSION}`;
-  const picks = personalizedPicksEnabled()
+  const picks = count > 0 && personalizedPicksEnabled()
     ? drawPersonalized({
         artists: catalog.artists,
-        tracks: catalog.tracks,
+        tracks: fresh,
         blocked: profile.blocked,
         heard: profile.heard,
         excludedTrackIDs: assigned.tracks,
@@ -131,7 +134,7 @@ async function loadCatalog(client: PoolClient) {
     descriptors: string[];
     status: string;
     duration_seconds: number;
-  }>("SELECT id, artist_id, primary_genre, secondary_genre, descriptors, status, duration_seconds FROM tracks");
+  }>("SELECT id, artist_id, primary_genre, secondary_genre, descriptors, status, duration_seconds FROM tracks WHERE $1=ANY(territories)",[process.env.PILOT_MARKET ?? "US"]);
   return {
     artists: artists.rows.map((row) => ({ id: row.id, weeklyListeners: row.weekly_listeners })) as RankArtist[],
     tracks: tracks.rows.map((row) => ({

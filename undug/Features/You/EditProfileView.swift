@@ -9,6 +9,7 @@ struct EditProfileView: View {
     @State private var displayName = ""
     @State private var username = ""
     @State private var bio = ""
+    @State private var favorites = Set<String>()
     @State private var genres: Set<Genre> = []
     @State private var photoItem: PhotosPickerItem?
     @State private var photoData: Data?
@@ -32,6 +33,13 @@ struct EditProfileView: View {
                     .listRowBackground(Color.clear)
                 }
 
+                if !model.profile.photoFileName.isEmpty || photoData != nil {
+                    Button("Remove photo", role: .destructive) {
+                        photoData = Data()
+                        preview = nil
+                    }
+                }
+
                 Section("Name") {
                     TextField("Display name", text: $displayName)
                     TextField("Username", text: $username)
@@ -52,6 +60,21 @@ struct EditProfileView: View {
                         .lineLimit(3...6)
                 }
 
+                Section {
+                    NavigationLink("Favorite artists (\(favorites.count))") {
+                        List(TasteDirectory.matches(genres, search: "", selected: [])) { artist in
+                            Button {
+                                if !favorites.insert(artist.id).inserted { favorites.remove(artist.id) }
+                            } label: {
+                                HStack {
+                                    Text(artist.name)
+                                    Spacer()
+                                    if favorites.contains(artist.id) { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }.navigationTitle("Favorite artists")
+                    }
+                }
                 Section("Genres") {
                     ForEach(Genre.allCases) { genre in
                         Button {
@@ -88,8 +111,9 @@ struct EditProfileView: View {
                 }
             }
             .onAppear(perform: load)
-            .onChange(of: photoItem) { _, item in
-                Task { await importPhoto(item) }
+            .squareCrop($photoItem) { jpeg in
+                preview = UIImage(data: jpeg)
+                photoData = jpeg
             }
         }
         .accessibilityIdentifier("editProfile")
@@ -101,7 +125,7 @@ struct EditProfileView: View {
                 Image(uiImage: preview)
                     .resizable()
                     .scaledToFill()
-            } else if let local = MediaLibrary.artwork(named: model.profile.photoFileName) {
+            } else if photoData == nil, let local = MediaLibrary.artwork(named: model.profile.photoFileName) {
                 Image(uiImage: local)
                     .resizable()
                     .scaledToFill()
@@ -122,6 +146,7 @@ struct EditProfileView: View {
         displayName = model.profile.displayName.isEmpty ? (model.profile.username ?? "") : model.profile.displayName
         username = model.profile.username ?? model.currentUser?.username ?? ""
         bio = model.profile.bio
+        favorites = Set(model.profile.favoriteArtistIDs)
         genres = Set(model.profile.favoriteGenres)
     }
 
@@ -148,26 +173,6 @@ struct EditProfileView: View {
         }
     }
 
-    private func importPhoto(_ item: PhotosPickerItem?) async {
-        guard let item, let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
-        let cropped = cropProfile(image)
-        preview = cropped
-        photoData = cropped.jpegData(compressionQuality: 0.86)
-    }
-
-    private func cropProfile(_ image: UIImage) -> UIImage {
-        let window = PhotoFit.cropWindow(imageSize: PhotoFit.pixelSize(of: image), cardAspect: 1)
-        guard let cgImage = image.cgImage else { return image }
-        let rect = CGRect(
-            x: window.origin.x * CGFloat(cgImage.width),
-            y: window.origin.y * CGFloat(cgImage.height),
-            width: window.size.width * CGFloat(cgImage.width),
-            height: window.size.height * CGFloat(cgImage.height)
-        )
-        guard let cropped = cgImage.cropping(to: rect) else { return image }
-        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
-    }
-
     private func save() async {
         saving = true
         defer { saving = false }
@@ -176,6 +181,7 @@ struct EditProfileView: View {
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
             bio: bio.trimmingCharacters(in: .whitespacesAndNewlines),
             genres: Array(genres),
+            favorites: favorites.sorted(),
             photo: photoData
         ) {
             error = message

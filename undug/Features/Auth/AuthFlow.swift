@@ -13,6 +13,11 @@ struct AuthFlow: View {
     @State private var showTerms = false
     @State private var busy = false
 
+    @State private var code = ""
+    @State private var invite = ""
+    @State private var sentTo = ""
+    @State private var resendAt = Date.distantPast
+
     private enum Mode { case welcome, signup, login, reset }
 
     var body: some View {
@@ -139,6 +144,7 @@ struct AuthFlow: View {
             field("Email", text: $email, id: "signupEmail")
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
+            codeEntry
             field("Username", text: $username, id: "signupUsername")
                 .textContentType(.username)
 
@@ -154,6 +160,7 @@ struct AuthFlow: View {
                 .accessibilityIdentifier("signupRole")
             }
 
+            if role == "artist" { field("Artist invitation", text: $invite, id: "artistInvite") }
             passwordField("Choose a password", id: "signupPassword", contentType: .newPassword)
 
             Toggle(isOn: $ageConfirmed) {
@@ -176,8 +183,8 @@ struct AuthFlow: View {
             PrimaryButton(title: busy ? "Creating account…" : "Create account") {
                 Task { await submitSignup() }
             }
-            .disabled(!ageConfirmed || busy)
-            .opacity(!ageConfirmed || busy ? 0.62 : 1)
+            .disabled(!ageConfirmed || busy || sentTo != email || code.count != 6)
+            .opacity(!ageConfirmed || busy || sentTo != email || code.count != 6 ? 0.62 : 1)
             .accessibilityIdentifier("submitSignup")
 
             accountSwitch(prompt: "Already have an account?", actionTitle: "Log in") { beginLogin() }
@@ -217,22 +224,56 @@ struct AuthFlow: View {
     private var reset: some View {
         VStack(alignment: .leading, spacing: 13) {
             authHeading("Reset password", subtitle: "Enter the email connected to your undug account.")
-            Text("We’ll record a reset request for this email. Check with support if you need the next step during the pilot.")
+            Text("Use the code in your inbox to choose a new password.")
                 .font(.subheadline)
                 .foregroundStyle(Palette.ivoryMuted)
                 .fixedSize(horizontal: false, vertical: true)
             field("Email", text: $email, id: "resetEmail")
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
-            PrimaryButton(title: busy ? "Sending request…" : "Request reset") {
+            codeEntry
+            passwordField("New password", id: "resetPassword", contentType: .newPassword)
+            PrimaryButton(title: "Reset password") {
                 Task {
                     busy = true
-                    await model.requestPasswordReset(email: email)
-                    busy = false
+                    defer { busy = false }
+                    do {
+                        try await APIClient.shared.reset(email: email, code: code, password: password)
+                        beginLogin()
+                    } catch { model.lastError = error.localizedDescription }
                 }
-            }
-            .disabled(busy)
+            }.disabled(busy || sentTo != email || code.count != 6)
         }
+    }
+
+    private var codeEntry: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let seconds = max(0, Int(ceil(resendAt.timeIntervalSince(context.date))))
+                Button(seconds > 0 ? "Resend in \(seconds)s" : (sentTo.isEmpty ? "Email me a code" : "Resend code")) {
+                    let address = email
+                    Task {
+                        busy = true
+                        defer { busy = false }
+                        do {
+                            if mode == .reset { try await APIClient.shared.requestReset(email: address) }
+                            else { try await APIClient.shared.requestSignup(address) }
+                            sentTo = address
+                            code = ""
+                            resendAt = Date().addingTimeInterval(60)
+                            model.lastError = nil
+                        } catch { model.lastError = error.localizedDescription }
+                    }
+                }.disabled(seconds > 0 || busy || !email.contains("@"))
+            }
+            if !sentTo.isEmpty && sentTo == email {
+                Text("Check your inbox. This code expires in 10 minutes.")
+                    .font(.caption).foregroundStyle(Palette.ivoryMuted)
+                field("Six-digit email code", text: $code, id: "emailCode")
+                    .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    .onChange(of: code) { _, value in code = String(value.filter(\.isNumber).prefix(6)) }
+            }
+        }.onDisappear { code = ""; sentTo = ""; resendAt = .distantPast }
     }
 
     private func authHeading(_ title: String, subtitle: String) -> some View {
@@ -303,7 +344,7 @@ struct AuthFlow: View {
 
     private func submitSignup() async {
         busy = true
-        await model.signUp(email: email, username: username, password: password, ageConfirmed: ageConfirmed, role: role)
+        await model.signUp(email: email, username: username, password: password, ageConfirmed: ageConfirmed, role: role, code: code, invite: invite)
         busy = false
     }
 

@@ -1,4 +1,8 @@
+import {deleteTrackRecords,deleteUnreferencedMedia,detachTracks} from "./cleanup.js";
 import "dotenv/config";
+import sharp from "sharp";
+import { parseBuffer } from "music-metadata";
+import { registerCodes, withCode } from "./codes.js";
 import crypto from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -6,7 +10,6 @@ import multipart from "@fastify/multipart";
 import { pool, query } from "./db.js";
 import {
   hashPassword,
-  hashToken,
   requireRole,
   requireUser,
   signToken,
@@ -25,7 +28,6 @@ import {
   openCrate,
   recordAction,
   recordRevisit,
-  rememberTimeZone,
   createExtras,
   listExtras,
   undoAction,
@@ -34,6 +36,8 @@ import { bumpTasteRevision } from "./picks.js";
 
 const app = Fastify({ logger: process.env.UNDUG_NO_LISTEN !== "1", bodyLimit: 25 * 1024 * 1024 });
 const media = createMediaStore();
+const market = process.env.PILOT_MARKET ?? "US";
+if(!/^[A-Z]{2}$/.test(market)) throw new Error("PILOT_MARKET must be a two-letter market");
 const port = Number(process.env.PORT ?? 8787);
 
 const corsOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:5173")
@@ -52,11 +56,13 @@ app.get("/health", async () => {
   return { ok: true };
 });
 
+registerCodes(app);
 app.post("/auth/signup", async (request, reply) => {
   const body = request.body as {
     email?: string;
     username?: string;
     password?: string;
+    code?: string; invite?: string;
     ageConfirmed?: boolean;
     role?: string;
   };
@@ -64,22 +70,27 @@ app.post("/auth/signup", async (request, reply) => {
   const username = body.username?.trim() ?? "";
   const password = body.password ?? "";
   const role: Role = body.role === "artist" ? "artist" : "listener";
-  if (!body.ageConfirmed) return reply.code(400).send({ error: "Confirm you are 18 or older" });
+  if (body.ageConfirmed !== true) return reply.code(400).send({ error: "Confirm you are 18 or older" });
   if (!email.includes("@") || username.length < 2 || password.length < 8) {
     return reply.code(400).send({ error: "Email, username, and a password of at least 8 characters are required" });
   }
   const id = crypto.randomUUID();
   try {
-    await query(
-      "INSERT INTO users (id, email, username, password_hash, role) VALUES ($1, $2, $3, $4, $5)",
-      [id, email, username, await hashPassword(password), role],
-    );
-    await query("INSERT INTO profiles (user_id, onboarding_complete) VALUES ($1, $2)", [id, false]);
-    if (role === "artist") {
-      await createArtistForUser(id, username);
-    }
-  } catch {
-    return reply.code(409).send({ error: "That email or username is already taken" });
+    const ok = await withCode(email,"signup",body.code ?? "",async client => {
+      await client.query("INSERT INTO users (id,email,username,password_hash,role,verified_at) VALUES ($1,$2,$3,$4,$5,now())",
+        [id,email,username,await hashPassword(password),role]);
+      await client.query("INSERT INTO profiles (user_id,onboarding_complete) VALUES ($1,false)",[id]);
+      if (role === "artist") {
+        const invite = await client.query("DELETE FROM artist_invites WHERE code=$1 AND redeemed_by IS NULL RETURNING code",[body.invite?.trim().toUpperCase() ?? ""]);
+        if (!invite.rowCount) throw new Error("INVITE");
+        await createArtistForUser(id,username,client);
+      }
+    });
+    if (!ok) return reply.code(400).send({error:"Invalid or expired code."});
+  } catch (error) {
+    if ((error as Error).message === "INVITE") return reply.code(400).send({error:"A valid artist invitation is required."});
+    if ((error as {code?:string}).code === "23505") return reply.code(409).send({error:"Email or username already used."});
+    throw error;
   }
   const user = { id, email, username, role, banned: false };
   return { token: signToken(user), user: publicUser(user) };
@@ -88,8 +99,8 @@ app.post("/auth/signup", async (request, reply) => {
 app.post("/auth/login", async (request, reply) => {
   const body = request.body as { email?: string; password?: string };
   const email = body.email?.trim().toLowerCase() ?? "";
-  const result = await query<{ id: string; email: string; username: string; role: Role; banned: boolean; password_hash: string }>(
-    "SELECT id, email, username, role, banned, password_hash FROM users WHERE email = $1",
+  const result = await query<{ id: string; email: string; username: string; role: Role; banned: boolean; password_hash: string; session_version:number; verified_at:Date|null }>(
+    "SELECT id, email, username, role, banned, password_hash, session_version, verified_at FROM users WHERE email = $1",
     [email],
   );
   const row = result.rows[0];
@@ -97,41 +108,21 @@ app.post("/auth/login", async (request, reply) => {
     return reply.code(401).send({ error: "Email or password is incorrect" });
   }
   if (row.banned) return reply.code(403).send({ error: "This account is banned" });
-  const user = { id: row.id, email: row.email, username: row.username, role: row.role, banned: row.banned };
+  if (!row.verified_at && ["listener","artist"].includes(row.role)) return reply.code(403).send({error:"Verify your email using Forgot password to continue."});
+  const user = { session_version:row.session_version, id: row.id, email: row.email, username: row.username, role: row.role, banned: row.banned };
   return { token: signToken(user), user: publicUser(user) };
 });
 
-app.post("/auth/reset-request", async (request) => {
-  const email = ((request.body as { email?: string }).email ?? "").trim().toLowerCase();
-  const found = await query<{ id: string }>("SELECT id FROM users WHERE email = $1", [email]);
-  if (found.rows[0]) {
-    const token = crypto.randomBytes(24).toString("hex");
-    await query(
-      "INSERT INTO password_resets (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour')",
-      [crypto.randomUUID(), found.rows[0].id, hashToken(token)],
-    );
-    request.log.info({ email }, "password reset requested");
-    if (process.env.NODE_ENV !== "production") {
-      return { ok: true, resetToken: token };
-    }
-  }
-  return { ok: true };
-});
-
-app.post("/auth/reset", async (request, reply) => {
-  const body = request.body as { token?: string; password?: string };
-  if (!body.token || !body.password || body.password.length < 8) {
-    return reply.code(400).send({ error: "A reset token and a new password are required" });
-  }
-  const found = await query<{ id: string; user_id: string }>(
-    "SELECT id, user_id FROM password_resets WHERE token_hash = $1 AND used = false AND expires_at > now()",
-    [hashToken(body.token)],
-  );
-  const row = found.rows[0];
-  if (!row) return reply.code(400).send({ error: "That reset link is invalid or expired" });
-  await query("UPDATE users SET password_hash = $1 WHERE id = $2", [await hashPassword(body.password), row.user_id]);
-  await query("UPDATE password_resets SET used = true WHERE id = $1", [row.id]);
-  return { ok: true };
+app.post("/auth/reset", async (request,reply) => {
+  const body=request.body as {email?:string;code?:string;password?:string};
+  const email=body.email?.trim().toLowerCase() ?? "";
+  const password=body.password ?? "";
+  if(password.length<8) return reply.code(400).send({error:"Use at least eight characters."});
+  const ok=await withCode(email,"reset",body.code ?? "",async client=>{
+    await client.query("UPDATE users SET password_hash=$1, session_version=session_version+1,verified_at=now() WHERE email=$2",[await hashPassword(password),email]);
+  });
+  if(!ok) return reply.code(400).send({error:"Invalid or expired code."});
+  return {ok:true};
 });
 
 app.delete("/auth/account", async (request, reply) => {
@@ -224,17 +215,54 @@ app.put("/profile", async (request, reply) => {
   return { profile: await loadProfile(user.id), user: publicUser({ ...user, username: body.username?.trim() || user.username }) };
 });
 
-app.post("/profile/photo", async (request, reply) => {
-  const user = await requireUser(request, reply);
-  if (!user) return;
-  const file = await request.file();
-  if (!file) return reply.code(400).send({ error: "Photo required" });
-  const bytes = await file.toBuffer();
-  const key = `profiles/${user.id}/${crypto.randomUUID()}.jpg`;
-  await media.put(key, bytes, file.mimetype || "image/jpeg");
-  await query("UPDATE profiles SET photo_key = $2 WHERE user_id = $1", [user.id, key]);
-  return { profile: await loadProfile(user.id) };
-});
+async function square(bytes: Buffer) {
+  return sharp(bytes, {limitInputPixels: 40000000}).rotate()
+    .resize(1536,1536,{fit:"cover",withoutEnlargement:true}).jpeg({quality:84}).toBuffer();
+}
+
+async function swapPhoto(userId:string, artist:boolean, bytes:Buffer|null, background=false) {
+  const client = await pool.connect();
+  const key = bytes ? (artist ? "artists/" : "profiles/")+userId+"/"+crypto.randomUUID()+".jpg" : null;
+  const table = artist ? "artists" : "profiles";
+  const field = background ? "background_key" : artist ? "artwork_key" : "photo_key";
+  const owner = artist ? "owner_user_id" : "user_id";
+  try {
+    await client.query("BEGIN");
+    const old = await client.query("SELECT "+field+" AS key FROM "+table+" WHERE "+owner+"=$1 FOR UPDATE",[userId]);
+    if(!old.rowCount) throw new Error("Profile missing");
+    if (bytes && key) {
+      if ((process.env.MEDIA_STORE ?? "postgres")==="postgres")
+        await client.query("INSERT INTO media_objects (key,content_type,bytes) VALUES ($1,'image/jpeg',$2)",[key,bytes]);
+      else await media.put(key,bytes,"image/jpeg");
+    }
+    await client.query("UPDATE "+table+" SET "+field+"=$2 WHERE "+owner+"=$1",[userId,key]);
+    const prior = old.rows[0].key;
+    if (artist && !background && prior) await client.query("UPDATE submissions SET profile_photo_key=NULL WHERE artist_user_id=$1 AND profile_photo_key=$2",[userId,prior]);
+    await deleteUnreferencedMedia(client,[prior]);
+    await client.query("COMMIT");
+    return key;
+  } catch(error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
+}
+
+for(const url of ["/profile/photo","/artist/photo","/artist/background"]) {
+  const artist=url.startsWith("/artist/");
+  app.route({method:["POST","DELETE"],url,handler:async (request,reply)=>{
+    const user=artist ? await requireRole(request,reply,["artist","admin"]) : await requireUser(request,reply);
+    if(!user) return;
+    let bytes:Buffer|null=null;
+    if(request.method==="POST") {
+      const file=await request.file();
+      if(!file) return reply.code(400).send({error:"Photo required"});
+      try { bytes=await square(await file.toBuffer()); }
+      catch {return reply.code(400).send({error:"Invalid photo"});}
+    }
+    const key=await swapPhoto(user.id,artist,bytes,url==="/artist/background");
+    return artist ? {ok:true,artworkURL:key?signMediaURL(key):null} : {ok:true,profile:await loadProfile(user.id)};
+  }});
+}
 
 app.get("/catalog", async (request, reply) => {
   const user = await requireUser(request, reply);
@@ -474,8 +502,9 @@ app.post("/listens", async (request, reply) => {
   if (!user) return;
   const body = request.body as { trackId?: string; artistId?: string; activeSeconds?: number };
   if (!body.trackId || !body.artistId) return reply.code(400).send({ error: "trackId and artistId required" });
+  if(!Number.isFinite(body.activeSeconds) || (body.activeSeconds ?? 0)<10) return reply.code(400).send({error:"Listen for at least 10 seconds."});
   await query(
-    "INSERT INTO listen_events (id, user_id, track_id, artist_id, active_seconds) VALUES ($1, $2, $3, $4, $5)",
+    "INSERT INTO listen_events (id, user_id, track_id, artist_id, active_seconds) SELECT $1,$2,id,artist_id,$5 FROM tracks WHERE id=$3 AND artist_id=$4 AND status='approved'",
     [crypto.randomUUID(), user.id, body.trackId, body.artistId, body.activeSeconds ?? 0],
   );
   return { ok: true };
@@ -519,23 +548,37 @@ app.post("/artist/invite", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
   const code = ((request.body as { code?: string }).code ?? "").trim().toUpperCase();
-  const invite = await query<{ code: string; redeemed_by: string | null }>(
-    "SELECT code, redeemed_by FROM artist_invites WHERE code = $1",
-    [code],
-  );
-  if (!invite.rows[0] || invite.rows[0].redeemed_by) {
-    return reply.code(400).send({ error: "That invite is not valid" });
-  }
-  await query("UPDATE artist_invites SET redeemed_by = $1 WHERE code = $2", [user.id, code]);
-  await query("UPDATE users SET role = 'artist' WHERE id = $1 AND role = 'listener'", [user.id]);
-  const artistId = await createArtistForUser(user.id, user.username);
-  return { artistId, role: "artist" };
+  if (user.role !== "listener") return reply.code(409).send({error:"Only listeners can redeem an invitation."});
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const changed=await client.query("UPDATE users SET role='artist' WHERE id=$1 AND role='listener' RETURNING id",[user.id]);
+    const invite=await client.query("DELETE FROM artist_invites WHERE code=$1 AND redeemed_by IS NULL RETURNING code",[code]);
+    if(!invite.rowCount || !changed.rowCount) {
+      await client.query("ROLLBACK");
+      return reply.code(400).send({error:"Invalid invitation."});
+    }
+    const artistId=await createArtistForUser(user.id,user.username,client);
+    await client.query("COMMIT");
+    return {artistId,role:"artist"};
+  } catch(error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {client.release();}
 });
+
+function validLink(link:string) {
+  try {
+    const url=new URL(link);
+    return url.protocol==="https:" && !url.username && !url.password;
+  } catch {return false;}
+}
 
 app.put("/artist/profile", async (request, reply) => {
   const user = await requireRole(request, reply, ["artist", "admin"]);
   if (!user) return;
   const body = request.body as { bio?: string; name?: string; city?: string; genres?: string[]; links?: string };
+  if (body.links && !validLink(body.links)) return reply.code(400).send({error:"Use a single HTTPS profile link."});
   const artist = await query<{ id: string }>("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
   if (!artist.rows[0]) return reply.code(404).send({ error: "Artist profile missing" });
   await query(
@@ -549,20 +592,6 @@ app.put("/artist/profile", async (request, reply) => {
     [artist.rows[0].id, body.bio ?? null, body.name ?? null, body.city ?? null, body.genres ?? null, body.links ?? null],
   );
   return { ok: true };
-});
-
-app.post("/artist/photo", async (request, reply) => {
-  const user = await requireRole(request, reply, ["artist", "admin"]);
-  if (!user) return;
-  const artist = await query<{ id: string }>("SELECT id FROM artists WHERE owner_user_id = $1", [user.id]);
-  if (!artist.rows[0]) return reply.code(404).send({ error: "Artist profile missing" });
-  const file = await request.file();
-  if (!file) return reply.code(400).send({ error: "Photo required" });
-  const bytes = await file.toBuffer();
-  const key = `artists/${artist.rows[0].id}/${crypto.randomUUID()}.jpg`;
-  await media.put(key, bytes, file.mimetype || "image/jpeg");
-  await query("UPDATE artists SET artwork_key = $2 WHERE id = $1", [artist.rows[0].id, key]);
-  return { ok: true, artworkURL: signMediaURL(key) };
 });
 
 app.post("/submissions", async (request, reply) => {
@@ -587,34 +616,33 @@ app.post("/submissions", async (request, reply) => {
   }
   if (!clip) return reply.code(400).send({ error: "A 30-second clip is required" });
   if (fields.rightsAttested !== "true") return reply.code(400).send({ error: "Rights attestation is required" });
+  const release = fields.releaseURL?.trim() || null;
+  if (release && (fields.unreleased !== "false" || !validLink(release)))
+    return reply.code(400).send({error:"Use an HTTPS link for a released track."});
+  if (!fields.title?.trim() || !fields.primaryGenre?.trim()) return reply.code(400).send({error:"Title and genre required"});
+  try {
+    const {format}=await parseBuffer(clip.bytes,{mimeType:"audio/mp4"});
+    if (!format.duration || Math.abs(format.duration-30)>0.5 || format.trackInfo?.length!==1 || format.trackInfo[0].codecId!=="mp4a")
+      return reply.code(400).send({error:"Upload one 30-second AAC clip."});
+    if (cover) cover={bytes:await square(cover.bytes),type:"image/jpeg"};
+    if (photo) photo={bytes:await square(photo.bytes),type:"image/jpeg"};
+  } catch {return reply.code(400).send({error:"Invalid audio or artwork."});}
   const id = crypto.randomUUID();
   const clipKey = `clips/${id}.m4a`;
-  await media.put(clipKey, clip.bytes, clip.type);
+  await media.put(clipKey, clip.bytes, "audio/mp4");
   let coverKey: string | null = null;
-  let photoKey: string | null = null;
+  const photoKey = null;
   if (cover) {
     coverKey = `covers/${id}.jpg`;
     await media.put(coverKey, cover.bytes, cover.type);
   }
-  if (photo) {
-    photoKey = `profiles/${artist.rows[0]?.id ?? user.id}.jpg`;
-    await media.put(photoKey, photo.bytes, photo.type);
-    if (artist.rows[0]) {
-      await query("UPDATE artists SET artwork_key = $2, bio = COALESCE(NULLIF($3, ''), bio) WHERE id = $1", [
-        artist.rows[0].id,
-        photoKey,
-        fields.bio ?? "",
-      ]);
-    }
-  } else if (fields.bio && artist.rows[0]) {
-    await query("UPDATE artists SET bio = $2 WHERE id = $1", [artist.rows[0].id, fields.bio]);
-  }
+  if (photo) await swapPhoto(user.id,true,photo.bytes);
   await query(
     `INSERT INTO submissions (
       id, artist_user_id, artist_id, title, primary_genre, secondary_genre, descriptors, explicit, unreleased,
       planned_release_date, bio, rights_attested, contributors, sample_disclosure, clip_key, cover_key,
-      profile_photo_key, excerpt_start_seconds, status
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$14,$15,$16,$17,'pending')`,
+      profile_photo_key, excerpt_start_seconds, release_url, status
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$14,$15,$16,$17,$18,'pending')`,
     [
       id,
       user.id,
@@ -632,7 +660,7 @@ app.post("/submissions", async (request, reply) => {
       clipKey,
       coverKey,
       photoKey,
-      Number(fields.excerptStartSeconds ?? 0),
+      0, release,
     ],
   );
   return { id, status: "pending" };
@@ -664,6 +692,8 @@ app.get("/media/:key", async (request, reply) => {
   if (!querystring.expires || !querystring.sig || !verifyMediaSignature(raw, querystring.expires, querystring.sig)) {
     return reply.code(403).send({ error: "Signed URL expired or invalid" });
   }
+  const unavailable=await query("SELECT 1 FROM tracks WHERE (clip_key=$1 OR cover_key=$1) AND (status <> 'approved' OR NOT ($2=ANY(territories))) LIMIT 1",[raw,market]);
+  if(unavailable.rowCount) return reply.code(404).send({error:"Not found"});
   const stored = await media.get(raw);
   if (!stored) return reply.code(404).send({ error: "Not found" });
   const range = request.headers.range;
@@ -788,13 +818,8 @@ app.post("/admin/users/:id/role", async (request, reply) => {
   await query("UPDATE users SET role = $2 WHERE id = $1", [id, role]);
   if (role === "artist") {
     const target = await query<{ username: string }>("SELECT username FROM users WHERE id = $1", [id]);
-    const artistId = slug(target.rows[0]?.username ?? id);
-    await query(
-      `INSERT INTO artists (id, name, city, bio, genres, weekly_listeners, verified, owner_user_id)
-       VALUES ($1, $2, '', '', '{}', 0, true, $3)
-       ON CONFLICT (id) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id`,
-      [artistId, target.rows[0]?.username ?? artistId, id],
-    );
+    const existing=await query("SELECT id FROM artists WHERE owner_user_id=$1",[id]);
+    if (target.rows[0] && !existing.rowCount) await createArtistForUser(id,target.rows[0].username);
   }
   return { ok: true };
 });
@@ -813,7 +838,7 @@ app.get("/admin/submissions", async (request, reply) => {
   const rows = await query(
     `SELECT s.*, a.name AS artist_name, a.city AS artist_city, a.bio AS artist_bio,
             a.genres AS artist_genres, a.weekly_listeners AS artist_weekly_listeners,
-            a.verified AS artist_verified, a.artwork_key AS artist_artwork_key, a.links AS artist_links
+            a.verified AS artist_verified, a.artwork_key AS artist_artwork_key, a.background_key AS artist_background_key, a.links AS artist_links
      FROM submissions s LEFT JOIN artists a ON a.id = s.artist_id
      WHERE s.status = 'pending' ORDER BY s.created_at ASC`,
   );
@@ -821,7 +846,7 @@ app.get("/admin/submissions", async (request, reply) => {
     submissions: rows.rows.map((row) => ({
       ...mapSubmission(row),
       clipURL: signMediaURL(row.clip_key, 3600),
-      artworkURL: row.cover_key ? signMediaURL(row.cover_key, 3600) : null,
+      artworkURL: row.cover_key ? signMediaURL(row.cover_key, 3600) : row.artist_artwork_key ? signMediaURL(row.artist_artwork_key,3600) : null,
       artistProfile: row.artist_name ? {
         id: row.artist_id,
         name: row.artist_name,
@@ -830,6 +855,7 @@ app.get("/admin/submissions", async (request, reply) => {
         genres: row.artist_genres ?? [],
         weeklyListeners: row.artist_weekly_listeners ?? 0,
         verified: row.artist_verified ?? false,
+        backgroundURL: row.artist_background_key ? signMediaURL(row.artist_background_key,3600) : null,
         artwork: row.artist_artwork_key ? String(row.artist_artwork_key).split("/").pop() : "",
         artworkURL: row.artist_artwork_key ? signMediaURL(row.artist_artwork_key, 3600) : null,
         links: row.artist_links ?? "",
@@ -851,6 +877,10 @@ app.post("/admin/submissions/:id/approve", async (request, reply) => {
       await client.query("ROLLBACK");
       return reply.code(404).send({ error: "Not found" });
     }
+    if(row.status !== "pending" || !row.rights_attested) {
+      await client.query("ROLLBACK");
+      return reply.code(409).send({error:"Submission is no longer eligible for approval."});
+    }
     await client.query("UPDATE submissions SET status = 'approved', reviewer_note = $2 WHERE id = $1", [
       id,
       (request.body as { note?: string }).note ?? null,
@@ -858,8 +888,8 @@ app.post("/admin/submissions/:id/approve", async (request, reply) => {
     await client.query(
       `INSERT INTO tracks (
         id, artist_id, title, primary_genre, secondary_genre, descriptors, explicit, unreleased,
-        planned_release_date, clip_key, duration_seconds, status, territories, cover_key, excerpt_start_seconds, demo
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,30,'approved','{US,CA,GB,AU}',$11,$12,false)
+        planned_release_date, clip_key, duration_seconds, status, territories, cover_key, excerpt_start_seconds, release_url, demo
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,30,'approved',ARRAY[$14::text],$11,$12,$13,false)
       ON CONFLICT (id) DO UPDATE SET status = 'approved', title = EXCLUDED.title`,
       [
         id,
@@ -874,6 +904,8 @@ app.post("/admin/submissions/:id/approve", async (request, reply) => {
         row.clip_key,
         row.cover_key,
         row.excerpt_start_seconds,
+        row.release_url,
+        market,
       ],
     );
     await client.query("COMMIT");
@@ -891,10 +923,11 @@ app.post("/admin/submissions/:id/reject", async (request, reply) => {
   if (!user) return;
   const note = (request.body as { reason?: string }).reason ?? "";
   if (!note.trim()) return reply.code(400).send({ error: "A reason is required" });
-  await query("UPDATE submissions SET status = 'rejected', reviewer_note = $2 WHERE id = $1", [
+  const rejected = await query("UPDATE submissions SET status = 'rejected', reviewer_note = $2 WHERE id = $1 AND status = 'pending'", [
     (request.params as { id: string }).id,
     note,
   ]);
+  if (!rejected.rowCount) return reply.code(409).send({error:"Submission no longer pending."});
   return { ok: true };
 });
 
@@ -915,7 +948,17 @@ app.post("/admin/reports/:id/resolve", async (request, reply) => {
 app.post("/admin/tracks/:id/takedown", async (request, reply) => {
   const user = await requireRole(request, reply, ["admin", "reviewer"]);
   if (!user) return;
-  await query("UPDATE tracks SET status = 'takenDown' WHERE id = $1", [(request.params as { id: string }).id]);
+  const id=(request.params as {id:string}).id;
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("UPDATE tracks SET status='takenDown' WHERE id=$1",[id]);
+    await detachTracks(client,[id]);
+    await client.query("COMMIT");
+  } catch(error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {client.release();}
   return { ok: true };
 });
 
@@ -970,12 +1013,11 @@ function publicUser(user: AuthUser) {
   return { id: user.id, email: user.email, username: user.username, role: user.role };
 }
 
-async function createArtistForUser(userId: string, username: string) {
-  const artistId = slug(username);
-  await query(
+async function createArtistForUser(userId: string, username: string, db: Pick<typeof pool,"query"> = pool) {
+  const artistId = crypto.randomUUID();
+  await db.query(
     `INSERT INTO artists (id, name, city, bio, genres, weekly_listeners, verified, owner_user_id)
-     VALUES ($1, $2, '', '', '{}', 0, true, $3)
-     ON CONFLICT (id) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id`,
+     VALUES ($1, $2, '', '', '{}', 0, true, $3)`,
     [artistId, username, userId],
   );
   return artistId;
@@ -1009,67 +1051,7 @@ async function deleteSubmissionData(submissionId: string, actingUserId: string, 
   }
 }
 
-async function deleteTrackRecords(client: import("pg").PoolClient, trackIDs: string[]) {
-  const ids = [...new Set(trackIDs)];
-  if (!ids.length) return;
 
-  await client.query("DELETE FROM heard_tracks WHERE track_id = ANY($1::text[])", [ids]);
-  await client.query("DELETE FROM crate_events WHERE track_id = ANY($1::text[])", [ids]);
-  await client.query(
-    `WITH cleaned AS (
-       SELECT crate.user_id, crate.day,
-              ARRAY(
-                SELECT item.track_id
-                FROM unnest(crate.track_ids) WITH ORDINALITY AS item(track_id, position)
-                WHERE NOT (item.track_id = ANY($1::text[]))
-                ORDER BY item.position
-              ) AS track_ids,
-              GREATEST(0, crate.current_index - (
-                SELECT count(*)::integer
-                FROM unnest(crate.track_ids) WITH ORDINALITY AS item(track_id, position)
-                WHERE item.track_id = ANY($1::text[])
-                  AND item.position <= crate.current_index
-              )) AS current_index
-       FROM daily_crates AS crate
-       WHERE crate.track_ids && $1::text[]
-     )
-     UPDATE daily_crates AS crate
-     SET track_ids = cleaned.track_ids,
-         current_index = LEAST(cleaned.current_index, cardinality(cleaned.track_ids))
-     FROM cleaned
-     WHERE crate.user_id = cleaned.user_id AND crate.day = cleaned.day`,
-    [ids],
-  );
-  await client.query(
-    `UPDATE crate_history AS history
-     SET track_ids = ARRAY(
-       SELECT item.track_id
-       FROM unnest(history.track_ids) WITH ORDINALITY AS item(track_id, position)
-       WHERE NOT (item.track_id = ANY($1::text[]))
-       ORDER BY item.position
-     )
-     WHERE history.track_ids && $1::text[]`,
-    [ids],
-  );
-  await client.query("DELETE FROM tracks WHERE id = ANY($1::text[])", [ids]);
-}
-
-async function deleteUnreferencedMedia(client: import("pg").PoolClient, mediaKeys: Array<string | null>) {
-  const keys = [...new Set(mediaKeys.filter((key): key is string => Boolean(key)))];
-  if (!keys.length) return;
-  await client.query(
-    `DELETE FROM media_objects AS media
-     WHERE media.key = ANY($1::text[])
-       AND NOT EXISTS (SELECT 1 FROM tracks WHERE clip_key = media.key OR cover_key = media.key)
-       AND NOT EXISTS (
-         SELECT 1 FROM submissions
-         WHERE clip_key = media.key OR cover_key = media.key OR profile_photo_key = media.key
-       )
-       AND NOT EXISTS (SELECT 1 FROM artists WHERE artwork_key = media.key)
-       AND NOT EXISTS (SELECT 1 FROM profiles WHERE photo_key = media.key)`,
-    [keys],
-  );
-}
 
 async function deleteAccountData(
   userId: string,
@@ -1098,8 +1080,8 @@ async function deleteAccountData(
       }
     }
 
-    const artists = await client.query<{ id: string; artwork_key: string | null }>(
-      "SELECT id, artwork_key FROM artists WHERE owner_user_id = $1",
+    const artists = await client.query<{ id: string; artwork_key: string | null; background_key:string|null }>(
+      "SELECT id, artwork_key, background_key FROM artists WHERE owner_user_id = $1",
       [userId],
     );
     const artistIDs = artists.rows.map((row) => row.id);
@@ -1115,6 +1097,7 @@ async function deleteAccountData(
       : { rows: [] as { id: string; clip_key: string; cover_key: string | null }[] };
     const profile = await client.query<{ photo_key: string | null }>("SELECT photo_key FROM profiles WHERE user_id = $1", [userId]);
     const keys = new Set<string>();
+    for (const row of artists.rows) if (row.background_key) keys.add(row.background_key);
     for (const row of artists.rows) if (row.artwork_key) keys.add(row.artwork_key);
     for (const row of submissions.rows) {
       keys.add(row.clip_key);
@@ -1149,8 +1132,8 @@ async function userFromRequestSafe(request: Parameters<typeof userFromRequest>[0
 
 async function zoneFor(userId: string, request: { headers: Record<string, unknown>; query?: unknown }) {
   const zone = timeZoneFromRequest(request.headers, request.query as Record<string, unknown> | undefined);
-  await rememberTimeZone(userId, zone);
-  return zone;
+  const pinned=await query("UPDATE profiles SET pilot_timezone=COALESCE(pilot_timezone,$2) WHERE user_id=$1 RETURNING pilot_timezone",[userId,zone]);
+  return pinned.rows[0]?.pilot_timezone ?? zone;
 }
 
 function sendCrateError(reply: { code: (status: number) => { send: (body: unknown) => unknown } }, error: unknown) {
@@ -1203,6 +1186,7 @@ async function accountSnapshot(user: AuthUser, request: { headers: Record<string
     profile,
     artistId: artist.rows[0]?.id ?? null,
     crate,
+    extras: crate ? await listExtras(user.id,timeZone) : [],
     saved: saved.rows.map((row) => ({
       trackID: row.track_id,
       savedAt: row.saved_at,
@@ -1218,8 +1202,12 @@ async function accountSnapshot(user: AuthUser, request: { headers: Record<string
 async function loadCatalog(userId: string) {
   const blocked = await query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [userId]);
   const blockedIDs = new Set(blocked.rows.map((row) => row.artist_id));
-  const artists = await query("SELECT * FROM artists ORDER BY name");
-  const tracks = await query("SELECT * FROM tracks WHERE status = 'approved' ORDER BY title");
+  const artists = await query(`SELECT a.*, COALESCE(stats.listeners,0) AS measured
+    FROM artists a LEFT JOIN (
+      SELECT artist_id,count(DISTINCT user_id)::int AS listeners FROM listen_events
+      WHERE started_at>now()-interval '7 days' AND active_seconds>=10 GROUP BY artist_id
+    ) stats ON stats.artist_id=a.id ORDER BY a.name`);
+  const tracks = await query("SELECT * FROM tracks WHERE status = 'approved' AND $1=ANY(territories) ORDER BY title",[market]);
   return {
     artists: artists.rows
       .filter((row) => !blockedIDs.has(row.id))
@@ -1229,8 +1217,9 @@ async function loadCatalog(userId: string) {
         city: row.city,
         bio: row.bio,
         genres: row.genres,
-        weeklyListeners: row.weekly_listeners,
+        weeklyListeners: row.demo ? row.weekly_listeners : row.measured,
         verified: row.verified,
+        backgroundURL: row.background_key ? signMediaURL(row.background_key) : null,
         artwork: row.artwork_key ?? "",
         artworkURL: row.artwork_key ? signMediaURL(row.artwork_key) : null,
         links: row.links ?? "",
@@ -1273,6 +1262,7 @@ function mapSubmission(row: Record<string, unknown>) {
     explicit: row.explicit,
     unreleased: row.unreleased,
     plannedReleaseDate: row.planned_release_date,
+    releaseURL: row.release_url,
     bio: row.bio,
     rightsAttested: row.rights_attested,
     contributors: row.contributors,
@@ -1283,7 +1273,7 @@ function mapSubmission(row: Record<string, unknown>) {
     excerptStartSeconds: row.excerpt_start_seconds,
     status: row.status,
     reviewerNote: row.reviewer_note,
-    createdAt: row.created_at,
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString().replace(/\.\d{3}Z$/, "Z") : row.created_at,
   };
 }
 
@@ -1295,11 +1285,11 @@ const privacyPolicy = `# DRAFT Privacy Policy
 
 This draft is for lawyer review and is not a final policy.
 
-undug is an 18+ music discovery app. We collect the email, username, and password you use to create an account, your taste choices, follows, digs, skips, and listening events such as clip starts and active play time. We store this in PostgreSQL hosted on Render so the daily crate, Dug library, and moderation can work.
+undug is an 18+ music discovery app. We use Resend to send verification and recovery codes to your email. We store password hashes, short-lived code digests, your email, username, your taste choices, follows, digs, skips, and listening events such as clip starts and active play time. We store this in PostgreSQL hosted on Render so the daily crate, Dug library, and moderation can work.
 
 We do not sell personal data. We use the data to run the service, keep accounts secure, moderate user-submitted music, and understand whether people return to dig.
 
-Artists may upload a 30-second clip, cover art, profile photo, and bio. Full songs are not uploaded. You can delete your account in the app. Deletion removes your account and associated listening records from our database.
+Artists may upload a 30-second clip, cover art, profile photo, background, city, profile link, and bio. Full songs are not uploaded. You can delete your account in the app. Deletion removes your account and associated listening records from our database.
 
 Contact: legal@undug.app
 `;

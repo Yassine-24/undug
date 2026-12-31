@@ -247,3 +247,9 @@ test("learning off ignores behavioral evidence", async () => {
   assert.equal(profile.confidence, 0);
   assert.equal(profile.behaviorWeight, 0);
 });
+
+test("curated artists contribute a genre signal without playable tracks", async () => {
+  const {artistReferenceScore}=await import("../src/taste.js");
+  const track={id:"independent",artistId:"new",primaryGenre:"Trap",secondaryGenre:null,descriptors:[]};
+  assert.ok(artistReferenceScore(track,["ref-don-toliver"],[])>artistReferenceScore(track,["ref-clairo"],[]));
+});

@@ -108,7 +108,13 @@ export async function ensureCrate(userId: string, timeZone: string, now = new Da
   const zone = normalizeTimeZone(timeZone);
   const day = localDayKey(zone, now);
   return withTransaction(async (client) => {
+    await client.query("SELECT 1 FROM profiles WHERE user_id=$1 FOR UPDATE",[userId]);
     let row = await readCrate(client, userId, day, true);
+    if (row && !row.opened && !row.track_ids.length) {
+      await client.query("DELETE FROM daily_crates WHERE id=$1",[row.id]);
+      await client.query("DELETE FROM crate_history WHERE user_id=$1 AND day=$2",[userId,day]);
+      row = null;
+    }
     if (!row) {
       const crateId = crypto.randomUUID();
       const drawn = await drawDailyPicks(client, userId, day, crateId, now);
@@ -407,20 +413,18 @@ export async function createExtras(
       current_index: number;
       taste_revision: number | null;
       exhausted: boolean;
-    }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND request_id = $2", [
-      userId,
-      requestId,
-    ]);
-    if (existing.rows[0]) {
-      return extraPayload(client, userId, existing.rows[0]);
-    }
-    await ensureCrateLocked(client, userId, day, zone);
+    }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND day = $2 ORDER BY created_at DESC LIMIT 1", [userId, day]);
+    if (existing.rows[0]) return extraPayload(client, userId, existing.rows[0]);
+    const base = await readCrate(client,userId,day,true);
+    if (!base || !base.track_ids.length || base.current_index < base.track_ids.length)
+      throw new CrateError(409,"Finish today's crate first.");
     const batchId = crypto.randomUUID();
-    const drawn = await drawExtraPicks(client, userId, day, batchId, count, new Date());
+    const drawn = await drawExtraPicks(client, userId, day, batchId, Math.min(count,2), new Date());
+    if (!drawn.ids.length) throw new CrateError(409,"Saving the remaining picks for tomorrow.");
     await client.query(
       `INSERT INTO extra_batches (
-         id, user_id, day, timezone, request_id, track_ids, ranking_version, taste_revision, draw_seed, exhausted
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+         id, user_id, day, timezone, request_id, track_ids, ranking_version, taste_revision, draw_seed, exhausted,pilot_grant
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true)`,
       [batchId, userId, day, zone, requestId, drawn.ids, drawn.rankingVersion, drawn.tasteRevision, drawn.seed, drawn.exhausted],
     );
     await persistDrawnContext(client, userId, { extraBatchId: batchId }, drawn.picks, drawn.catalog);

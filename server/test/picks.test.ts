@@ -8,6 +8,7 @@ process.env.MEDIA_SIGNING_SECRET ??= "test-media-secret";
 process.env.MEDIA_STORE ??= "postgres";
 process.env.PERSONALIZED_PICKS ??= "1";
 
+import { issue } from "./mail.js";
 const { app } = await import("../src/index.js");
 
 type Auth = { token: string; user: { id: string } };
@@ -52,6 +53,7 @@ async function signup(suffix: string): Promise<Auth> {
     method: "POST",
     url: "/auth/signup",
     payload: {
+      ...await issue(app,suffix),
       email: `${suffix}@example.com`,
       username: suffix,
       password: "password1",
@@ -79,27 +81,33 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  await pool.end();
 });
 
 test("issued daily crates stay stable and extras exclude assigned artists", async () => {
   const auth = await signup(`picks${Date.now()}`);
   await authed(auth.token, "PUT", "/profile", {
     favoriteGenres: ["rap"],
-    favoriteArtistIDs: ["pick-artist-1"],
+    favoriteArtistIds: ["pick-artist-1"],
     onboardingComplete: true,
     timezone: "America/New_York",
   });
   const first = (await authed(auth.token, "GET", "/crate/today")).json() as { crateId: string; trackIDs: string[] };
   const again = (await authed(auth.token, "GET", "/crate/today")).json() as { crateId: string; trackIDs: string[] };
   assert.deepEqual(again.trackIDs, first.trackIDs);
+  assert.equal(first.trackIDs.length,5);
+  const early=await app.inject({method:"POST",url:"/crate/extras",headers:{authorization:"Bearer "+auth.token},payload:{requestId:"too-early"}});
+  assert.equal(early.statusCode,409);
   const artists = await query<{ artist_id: string }>("SELECT artist_id FROM tracks WHERE id = ANY($1::text[])", [first.trackIDs]);
   assert.equal(new Set(artists.rows.map((row) => row.artist_id)).size, first.trackIDs.length);
 
+  await query("UPDATE daily_crates SET current_index=cardinality(track_ids) WHERE user_id=$1",[auth.user.id]);
   const extras = (await authed(auth.token, "POST", "/crate/extras", { requestId: `extra-${auth.user.id}`, count: 3 })).json() as {
     batchId: string;
     trackIDs: string[];
   };
-  const retry = (await authed(auth.token, "POST", "/crate/extras", { requestId: `extra-${auth.user.id}`, count: 3 })).json() as {
+  assert.ok(extras.trackIDs.length <= 2);
+  const retry = (await authed(auth.token, "POST", "/crate/extras", { requestId: `new-${auth.user.id}`, count: 3 })).json() as {
     batchId: string;
     trackIDs: string[];
   };
@@ -117,6 +125,7 @@ test("extras decisions stay on the extra batch and retries are idempotent", asyn
   const auth = await signup(`extradecide${Date.now()}`);
   await authed(auth.token, "PUT", "/profile", { favoriteGenres: ["rap"], onboardingComplete: true });
   const crate = (await authed(auth.token, "GET", "/crate/today")).json() as { crateId: string; trackIDs: string[]; currentIndex: number };
+  await query("UPDATE daily_crates SET current_index=cardinality(track_ids) WHERE user_id=$1",[auth.user.id]);
   const extras = (await authed(auth.token, "POST", "/crate/extras", { requestId: `batch-${auth.user.id}`, count: 2 })).json() as {
     batchId: string;
     trackIDs: string[];
@@ -143,7 +152,10 @@ test("extras decisions stay on the extra batch and retries are idempotent", asyn
   assert.equal(retry.currentIndex, 1);
   const daily = (await authed(auth.token, "GET", "/crate/today")).json() as { currentIndex: number; crateId: string };
   assert.equal(daily.crateId, crate.crateId);
-  assert.equal(daily.currentIndex, 0);
+  assert.equal(daily.currentIndex, crate.trackIDs.length);
+  const snapshot=(await authed(auth.token,"GET","/state")).json();
+  assert.equal(snapshot.extras.length,1);
+  assert.equal(snapshot.extras[0].decisions[0].trackID,extras.trackIDs[0]);
 });
 
 test("revisit playback IDs are unique and legacy revisits still work", async () => {
@@ -160,4 +172,28 @@ test("revisit playback IDs are unique and legacy revisits still work", async () 
   assert.equal(rows.rowCount, 1);
   const legacy = await authed(auth.token, "POST", `/dug/${crate.trackIDs[0]}/revisit`, {});
   assert.equal(legacy.statusCode, 200);
+});
+
+test("two devices share one bonus grant and tomorrow's reserve survives",async()=>{
+  const auth=await signup("concurrent"+Date.now());
+  await authed(auth.token,"PUT","/profile",{onboardingComplete:true});
+  const first=(await authed(auth.token,"GET","/crate/today")).json();
+  for(const trackId of first.trackIDs) {
+    const action=await authed(auth.token,"POST","/crate/skip",{trackId,listenSeconds:3});
+    assert.equal(action.statusCode,200,action.body);
+  }
+  const request=(requestId:string)=>authed(auth.token,"POST","/crate/extras",{requestId,count:8});
+  await query("INSERT INTO blocks(user_id,artist_id) SELECT $1,id FROM artists WHERE id NOT IN (SELECT artist_id FROM tracks WHERE id<>ALL($2::text[]) ORDER BY id LIMIT 5)",[auth.user.id,first.trackIDs]);
+  assert.equal((await request("shortage")).statusCode,409);
+  await query("DELETE FROM blocks WHERE user_id=$1",[auth.user.id]);
+  const results=await Promise.all([request("a"),request("b")]);
+  for(const response of results) {
+    assert.equal(response.statusCode,200,response.body);
+    assert.equal(response.json().trackIDs.length,2);
+  }
+  assert.equal(results[0].json().batchId,results[1].json().batchId);
+  const state=(await authed(auth.token,"GET","/state")).json();
+  assert.equal(state.extras.length,1);
+  assert.deepEqual(state.crate.trackIDs,first.trackIDs);
+  assert.equal(state.crate.decisions.length,5);
 });

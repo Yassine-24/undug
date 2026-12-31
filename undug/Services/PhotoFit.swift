@@ -104,3 +104,111 @@ enum SleeveChoice {
         return SleeveArt(fill: .placeholder, seed: seed, monogram: monogram, profileStyled: false)
     }
 }
+
+import SwiftUI
+import PhotosUI
+
+extension View {
+    func squareCrop(_ selection: Binding<PhotosPickerItem?>, avatar: Bool = true,
+                    save: @escaping (Data) -> Void) -> some View {
+        modifier(CropPicker(selection: selection, avatar: avatar, save: save))
+    }
+}
+
+private struct CropPicker: ViewModifier {
+    @Binding var selection: PhotosPickerItem?
+    let avatar: Bool
+    let save: (Data) -> Void
+    @State private var source: Source?
+    @State private var failed = false
+
+    private struct Source: Identifiable {
+        let id = UUID()
+        let image: UIImage
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: selection) {
+            guard let selection else { return }
+            let data = try? await selection.loadTransferable(type: Data.self)
+            guard !Task.isCancelled else { return }
+            self.selection = nil
+            guard let data, let image = UIImage(data: data) else { failed = true; return }
+            source = Source(image: image)
+        }
+        .sheet(item: $source) { photo in
+            SquareEditor(image: photo.image, avatar: avatar, save: save)
+        }
+        .alert("Couldn’t load this photo", isPresented: $failed) { Button("OK") {} }
+    }
+}
+
+private struct SquareEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+    let avatar: Bool
+    let save: (Data) -> Void
+    @State private var zoom: CGFloat = 1
+    @State private var offset = CGSize.zero
+    @GestureState private var drag = CGSize.zero
+    @GestureState private var pinch: CGFloat = 1
+
+    // Unit coordinates keep the exported crop aligned across device sizes.
+    private func bounds(_ zoom: CGFloat, _ shift: CGSize) -> CGRect {
+        let scale = zoom / min(image.size.width, image.size.height)
+        func start(_ length: CGFloat, _ delta: CGFloat) -> CGFloat {
+            min(0, max(1 - length, (1 - length) / 2 + delta))
+        }
+        let w = image.size.width * scale, h = image.size.height * scale
+        return CGRect(x: start(w, shift.width), y: start(h, shift.height), width: w, height: h)
+    }
+
+    private func clamp(_ next: CGFloat, _ shift: CGSize) {
+        zoom = min(5, max(1, next))
+        let frame = bounds(zoom, shift)
+        offset = CGSize(width: frame.midX - 0.5, height: frame.midY - 0.5)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                GeometryReader { geo in
+                    let side = geo.size.width
+                    let frame = bounds(min(5, max(1, zoom * pinch)),
+                                       CGSize(width: offset.width + drag.width / side, height: offset.height + drag.height / side))
+                    Image(uiImage: image).resizable()
+                        .frame(width: side * frame.width, height: side * frame.height)
+                        .position(x: side * frame.midX, y: side * frame.midY)
+                        .frame(width: side, height: side).clipped()
+                        .overlay { if avatar { Circle().stroke(.white.opacity(0.8), lineWidth: 2) } }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture().updating($drag) { value, state, _ in state = value.translation }
+                            .onEnded { value in
+                                clamp(zoom, CGSize(width: offset.width + value.translation.width / side,
+                                                   height: offset.height + value.translation.height / side))
+                            })
+                        .simultaneousGesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
+                            .onEnded { clamp(zoom * $0, offset) })
+                }.aspectRatio(1, contentMode: .fit)
+                Text("Drag to position · Pinch to zoom").font(.footnote)
+                Slider(value: Binding(get: { zoom }, set: { clamp($0, offset) }), in: 1...5).accessibilityLabel("Zoom")
+                Button("Reset") { clamp(1, .zero) }
+            }.padding().navigationTitle("Adjust image").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Use photo") { export() } }
+            }
+        }
+    }
+
+    private func export() {
+        let side = max(1, min(1536, floor(min(image.size.width, image.size.height) * image.scale / zoom)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let square = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        let frame = bounds(zoom, offset).applying(CGAffineTransform(scaleX: side, y: side))
+        save(square.jpegData(withCompressionQuality: 0.85) { _ in image.draw(in: frame) })
+        dismiss()
+    }
+}

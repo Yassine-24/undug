@@ -9,6 +9,7 @@ type ArtistProfile = {
   city: string;
   bio: string;
   genres: string[];
+  backgroundURL?: string;
   weeklyListeners: number;
   verified: boolean;
   artworkURL: string | null;
@@ -19,6 +20,10 @@ type ReviewSubmission = {
   artistID: string;
   title: string;
   primaryGenre: string;
+  secondaryGenre?: string;
+  descriptors: string[];
+  plannedReleaseDate?: string;
+  releaseURL?: string;
   bio: string;
   explicit: boolean;
   unreleased: boolean;
@@ -229,7 +234,7 @@ function ModerationPage() {
           </div>
 
           <div className="review-media-grid">
-            <ReviewCoverPreview source={item.artworkURL ?? item.coverURL ?? null} title={item.title} />
+            <ReviewCoverPreview source={item.artworkURL ?? item.coverURL ?? item.artistProfile?.artworkURL ?? null} title={item.title} />
             <div className="review-audio-wrap">
               <p className="review-label">Song preview</p>
               {item.clipURL ? <ReviewAudioPreview source={item.clipURL} onRefresh={load} /> : (
@@ -238,14 +243,20 @@ function ModerationPage() {
             </div>
           </div>
 
-          {item.bio && <p className="review-bio">{item.bio}</p>}
+          <p className="muted">{[item.artistProfile?.city, ...(item.artistProfile?.genres ?? [])].filter(Boolean).join(" · ")}</p>
+          <p className="review-bio">{item.artistProfile?.bio || item.bio}</p>
           <div className="review-facts">
+            {item.secondaryGenre && <span>{item.secondaryGenre}</span>}
+            {item.descriptors?.map(tag => <span key={tag}>{tag}</span>)}
+            {item.plannedReleaseDate && <span>{item.plannedReleaseDate.slice(0, 10)}</span>}
             <span>{item.unreleased ? "Unreleased" : "Released"}</span>
             {item.explicit && <span>Explicit</span>}
             <span>{item.rightsAttested ? "Rights attested" : "Rights missing"}</span>
             {item.contributors && <span>Contributors: {item.contributors}</span>}
             {item.sampleDisclosure && <span>Samples: {item.sampleDisclosure}</span>}
           </div>
+          {item.releaseURL && safeExternalURL(item.releaseURL) && <a href={safeExternalURL(item.releaseURL)!} target="_blank" rel="noreferrer">Review release link ↗</a>}
+          {item.artistProfile?.backgroundURL && <a href={item.artistProfile.backgroundURL} target="_blank" rel="noreferrer">Review artist background ↗</a>}
           {item.artistProfile?.links && safeExternalURL(item.artistProfile.links) && (
             <p className="review-external-link">
               <a href={safeExternalURL(item.artistProfile.links)!} target="_blank" rel="noreferrer">Open artist’s external profile ↗</a>

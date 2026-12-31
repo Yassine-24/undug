@@ -316,6 +316,15 @@ private struct ReviewSubmissionCard: View {
             }
             .lineLimit(1)
 
+            if let artist {
+                detailRow("Location", value: artist.city)
+                detailRow("Artist genres", value: artist.genres.joined(separator: ", "))
+                detailRow("Bio", value: artist.bio)
+            }
+            if let link = submission.releaseURL, let url = URL(string: link), url.scheme == "https" {
+                Link("Review release link", destination: url)
+            }
+            detailRow("Secondary genre", value: submission.secondaryGenre?.title ?? "")
             detailRow("Contributors", value: submission.contributors)
             detailRow("Samples", value: submission.sampleDisclosure)
             detailRow("Descriptors", value: submission.descriptors.joined(separator: ", "))
