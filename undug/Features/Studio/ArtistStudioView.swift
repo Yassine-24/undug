@@ -735,37 +735,7 @@ struct PostSongFlow: View {
     }
 
     private func audioFilePreview(_ url: URL) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "waveform")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Palette.chartreuse)
-                .frame(width: 46, height: 46)
-                .background(Palette.moss.opacity(0.42), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Selected audio")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Palette.sand)
-                Text(url.lastPathComponent)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.ivory)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text("\(url.pathExtension.uppercased()) · \(audioFileSize(url))")
-                    .font(.caption)
-                    .foregroundStyle(Palette.ivoryMuted)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Palette.chartreuse)
-        }
-        .padding(14)
-        .background(Palette.charcoalSoft.opacity(0.76), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private func audioFileSize(_ url: URL) -> String {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attributes[.size] as? NSNumber else { return "Audio file" }
-        return ByteCountFormatter.string(fromByteCount: size.int64Value, countStyle: .file)
+        StudioAudioFilePreview(url: url)
     }
 
     private var previewGenre: String {
@@ -894,6 +864,97 @@ struct PostSongFlow: View {
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+private struct StudioAudioFilePreview: View {
+    let url: URL
+    @State private var player: AVAudioPlayer?
+    @State private var isPlaying = false
+    @State private var errorMessage: String?
+    @State private var timer: Timer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Palette.chartreuse)
+                    .frame(width: 46, height: 46)
+                    .background(Palette.moss.opacity(0.42), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Selected audio")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.sand)
+                    Text(url.lastPathComponent)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.ivory)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("\(url.pathExtension.uppercased()) · \(audioFileSize)")
+                        .font(.caption)
+                        .foregroundStyle(Palette.ivoryMuted)
+                }
+                Spacer(minLength: 0)
+                Button(action: togglePlayback) {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Palette.charcoal)
+                        .frame(width: 38, height: 38)
+                        .background(Palette.warmHighlight, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isPlaying ? "Pause selected audio" : "Preview selected audio")
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(Palette.sand)
+            }
+        }
+        .padding(14)
+        .background(Palette.charcoalSoft.opacity(0.76), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onDisappear { stopPlayback() }
+    }
+
+    private var audioFileSize: String {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber else { return "Audio file" }
+        return ByteCountFormatter.string(fromByteCount: size.int64Value, countStyle: .file)
+    }
+
+    private func togglePlayback() {
+        if isPlaying {
+            stopPlayback()
+            return
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+            let audio = try AVAudioPlayer(contentsOf: url)
+            guard audio.prepareToPlay(), audio.play() else {
+                errorMessage = "Could not start audio playback."
+                return
+            }
+            player = audio
+            errorMessage = nil
+            isPlaying = true
+            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+                guard let player, !player.isPlaying else { return }
+                stopPlayback()
+            }
+        } catch {
+            errorMessage = "Could not open this audio file. Try another file."
+        }
+    }
+
+    private func stopPlayback() {
+        timer?.invalidate()
+        timer = nil
+        player?.stop()
+        player = nil
+        isPlaying = false
     }
 }
 

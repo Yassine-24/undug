@@ -597,7 +597,47 @@ app.get("/media/:key", async (request, reply) => {
   }
   const stored = await media.get(raw);
   if (!stored) return reply.code(404).send({ error: "Not found" });
-  return reply.type(stored.contentType).send(stored.bytes);
+  const range = request.headers.range;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    const total = stored.bytes.byteLength;
+    if (!match || (!match[1] && !match[2]) || total === 0) {
+      return reply.code(416).header("Content-Range", `bytes */${total}`).send();
+    }
+
+    let start: number;
+    let end: number;
+    if (!match[1]) {
+      const suffixLength = Number(match[2]);
+      if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+        return reply.code(416).header("Content-Range", `bytes */${total}`).send();
+      }
+      start = Math.max(0, total - suffixLength);
+      end = total - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Number(match[2]) : total - 1;
+    }
+
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= total) {
+      return reply.code(416).header("Content-Range", `bytes */${total}`).send();
+    }
+    end = Math.min(end, total - 1);
+    const bytes = stored.bytes.subarray(start, end + 1);
+    return reply
+      .code(206)
+      .type(stored.contentType)
+      .header("Accept-Ranges", "bytes")
+      .header("Content-Range", `bytes ${start}-${end}/${total}`)
+      .header("Content-Length", String(bytes.byteLength))
+      .header("Cache-Control", "private, max-age=60")
+      .send(bytes);
+  }
+  return reply
+    .type(stored.contentType)
+    .header("Accept-Ranges", "bytes")
+    .header("Cache-Control", "private, max-age=60")
+    .send(stored.bytes);
 });
 
 app.get("/admin/dashboard", async (request, reply) => {
@@ -701,12 +741,30 @@ app.post("/admin/invites", async (request, reply) => {
 app.get("/admin/submissions", async (request, reply) => {
   const user = await requireRole(request, reply, ["admin", "reviewer"]);
   if (!user) return;
-  const rows = await query("SELECT * FROM submissions WHERE status = 'pending' ORDER BY created_at ASC");
+  const rows = await query(
+    `SELECT s.*, a.name AS artist_name, a.city AS artist_city, a.bio AS artist_bio,
+            a.genres AS artist_genres, a.weekly_listeners AS artist_weekly_listeners,
+            a.verified AS artist_verified, a.artwork_key AS artist_artwork_key, a.links AS artist_links
+     FROM submissions s LEFT JOIN artists a ON a.id = s.artist_id
+     WHERE s.status = 'pending' ORDER BY s.created_at ASC`,
+  );
   return {
     submissions: rows.rows.map((row) => ({
       ...mapSubmission(row),
-      clipURL: signMediaURL(row.clip_key),
-      coverURL: row.cover_key ? signMediaURL(row.cover_key) : null,
+      clipURL: signMediaURL(row.clip_key, 3600),
+      artworkURL: row.cover_key ? signMediaURL(row.cover_key, 3600) : null,
+      artistProfile: row.artist_name ? {
+        id: row.artist_id,
+        name: row.artist_name,
+        city: row.artist_city ?? "",
+        bio: row.artist_bio ?? "",
+        genres: row.artist_genres ?? [],
+        weeklyListeners: row.artist_weekly_listeners ?? 0,
+        verified: row.artist_verified ?? false,
+        artwork: row.artist_artwork_key ? String(row.artist_artwork_key).split("/").pop() : "",
+        artworkURL: row.artist_artwork_key ? signMediaURL(row.artist_artwork_key, 3600) : null,
+        links: row.artist_links ?? "",
+      } : null,
     })),
   };
 });
@@ -784,6 +842,29 @@ app.get("/admin/artists", async (request, reply) => {
   if (!user) return;
   const rows = await query("SELECT id, name, city, bio, genres, weekly_listeners, verified, demo FROM artists ORDER BY name");
   return { artists: rows.rows };
+});
+
+app.get("/admin/artists/:id", async (request, reply) => {
+  const user = await requireRole(request, reply, ["admin", "reviewer"]);
+  if (!user) return;
+  const id = (request.params as { id: string }).id;
+  const result = await query("SELECT * FROM artists WHERE id = $1", [id]);
+  const row = result.rows[0];
+  if (!row) return reply.code(404).send({ error: "Artist profile not found" });
+  return {
+    artist: {
+      id: row.id,
+      name: row.name,
+      city: row.city,
+      bio: row.bio,
+      genres: row.genres ?? [],
+      weeklyListeners: row.weekly_listeners ?? 0,
+      verified: row.verified ?? false,
+      artwork: row.artwork_key ? String(row.artwork_key).split("/").pop() : "",
+      artworkURL: row.artwork_key ? signMediaURL(row.artwork_key, 3600) : null,
+      links: row.links ?? "",
+    },
+  };
 });
 
 app.get("/admin/tracks", async (request, reply) => {

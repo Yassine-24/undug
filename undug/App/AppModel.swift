@@ -1608,6 +1608,10 @@ final class AppModel {
         currentUser?.role == "artist" || currentUser?.role == "admin" || profile.role == "artist"
     }
 
+    var isReviewerAccount: Bool {
+        currentUser?.role == "reviewer" || currentUser?.role == "admin"
+    }
+
     var crateIsFinished: Bool {
         guard let dailySet, !dailySet.trackIDs.isEmpty else { return false }
         return dailySet.currentIndex >= dailySet.trackIDs.count

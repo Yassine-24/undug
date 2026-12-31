@@ -58,6 +58,21 @@ struct AccountState: Codable {
     var streak: Int
 }
 
+struct AdminReportDTO: Codable, Identifiable {
+    var id: String
+    var kind: String
+    var targetID: String
+    var details: String
+    var createdAt: Date
+    var resolved: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, details, resolved
+        case targetID = "target_id"
+        case createdAt = "created_at"
+    }
+}
+
 struct CrateDecisionDTO: Codable {
     var trackID: String
     var action: String
@@ -293,6 +308,32 @@ final class APIClient {
         return wrap.submissions
     }
 
+    func reviewQueue() async throws -> [Submission] {
+        let wrap: SubmissionWrap = try await send("/admin/submissions", method: "GET", body: nil, authed: true)
+        return wrap.submissions
+    }
+
+    func reviewReports() async throws -> [AdminReportDTO] {
+        let wrap: ReviewReportWrap = try await send("/admin/reports", method: "GET", body: nil, authed: true)
+        return wrap.reports
+    }
+
+    func approveSubmission(_ id: String, note: String) async throws {
+        let _: OKResponse = try await send("/admin/submissions/\(id)/approve", method: "POST", body: ["note": note], authed: true)
+    }
+
+    func rejectSubmission(_ id: String, reason: String) async throws {
+        let _: OKResponse = try await send("/admin/submissions/\(id)/reject", method: "POST", body: ["reason": reason], authed: true)
+    }
+
+    func resolveReviewReport(_ id: String) async throws {
+        let _: OKResponse = try await send("/admin/reports/\(id)/resolve", method: "POST", body: [:], authed: true)
+    }
+
+    func takedownTrack(_ id: String) async throws {
+        let _: OKResponse = try await send("/admin/tracks/\(id)/takedown", method: "POST", body: [:], authed: true)
+    }
+
     func withdrawSubmission(_ id: String) async throws {
         let _: OKResponse = try await send("/submissions/\(id)/withdraw", method: "POST", body: [:], authed: true)
     }
@@ -359,6 +400,7 @@ final class APIClient {
         var tracks: [ArtistTrackStats]
     }
     private struct SubmissionWrap: Codable { var submissions: [Submission] }
+    private struct ReviewReportWrap: Codable { var reports: [AdminReportDTO] }
 
     private func uploadPhoto(path: String, data: Data) async throws {
         guard let url = URL(string: path, relativeTo: APIConfig.baseURL) else { throw APIError.offline }

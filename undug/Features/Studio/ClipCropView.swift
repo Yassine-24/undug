@@ -15,6 +15,8 @@ struct ClipCropView: View {
     @State private var playing = false
     @State private var message: String?
     @State private var exporting = false
+    @State private var loading = true
+    @State private var sourceReady = false
     @State private var lastSnapSecond: Int = -1
     @State private var previewTimer: Timer?
 
@@ -32,7 +34,23 @@ struct ClipCropView: View {
                         .foregroundStyle(Palette.ivoryMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if duration < clipLength {
+                if loading {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(Palette.chartreuse)
+                        Text("Preparing your audio…")
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 90)
+                } else if !sourceReady {
+                    Label(message ?? "That audio file could not be opened.", systemImage: "waveform.slash")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Palette.sand)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(13)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else if duration < clipLength {
                     Label(message ?? "This song is shorter than 30 seconds.", systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Palette.sand)
@@ -41,18 +59,20 @@ struct ClipCropView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                waveform
-                    .frame(height: 148)
-                    .accessibilityIdentifier("cropWaveform")
-                HStack {
-                    Text(stamp(windowStart))
-                    Spacer()
-                    Text(stamp(min(duration, windowStart + clipLength)))
+                if sourceReady {
+                    waveform
+                        .frame(height: 148)
+                        .accessibilityIdentifier("cropWaveform")
+                    HStack {
+                        Text(stamp(windowStart))
+                        Spacer()
+                        Text(stamp(min(duration, windowStart + clipLength)))
+                    }
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Palette.ivory)
                 }
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(Palette.ivory)
 
-                if duration >= clipLength {
+                if sourceReady && duration >= clipLength {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Text("Clip start")
@@ -102,9 +122,6 @@ struct ClipCropView: View {
                     .accessibilityIdentifier("saveCrop")
                 }
 
-                if let message, duration >= clipLength {
-                    Text(message).foregroundStyle(Palette.ivoryMuted)
-                }
                 Spacer()
             }
             .padding(22)
@@ -194,6 +211,7 @@ struct ClipCropView: View {
     }
 
     private func load() async {
+        defer { loading = false }
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
         let asset = AVURLAsset(url: sourceURL)
@@ -202,6 +220,7 @@ struct ClipCropView: View {
             message = "That file could not be read. Use mp3, m4a, wav, or aiff."
             return
         }
+        sourceReady = true
         // AAC priming can make an encoded 30-second file report about 29.975s.
         // Treat that codec padding as the intended full 30-second clip.
         if loaded < clipLength - 0.05 {
@@ -225,7 +244,7 @@ struct ClipCropView: View {
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsFloatKey: false
         ])
-        guard let reader else { return samples }
+        guard let reader, reader.canAdd(output) else { return samples }
         reader.add(output)
         reader.startReading()
         var values: [CGFloat] = []
@@ -241,9 +260,9 @@ struct ClipCropView: View {
             let count = length / 2
             data.withUnsafeBytes { ptr in
                 let samples16 = ptr.bindMemory(to: Int16.self)
-                var peak: Int16 = 0
+                var peak: Int32 = 0
                 for i in stride(from: 0, to: count, by: step) {
-                    peak = max(peak, abs(samples16[i]))
+                    peak = max(peak, abs(Int32(samples16[i])))
                 }
                 values.append(CGFloat(peak) / CGFloat(Int16.max))
             }
@@ -278,9 +297,15 @@ struct ClipCropView: View {
             return
         }
         do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
             let audio = try AVAudioPlayer(contentsOf: sourceURL)
             audio.currentTime = windowStart
-            audio.play()
+            guard audio.prepareToPlay(), audio.play() else {
+                message = "Could not start audio playback."
+                return
+            }
             player = audio
             playing = true
             previewTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
@@ -309,6 +334,10 @@ struct ClipCropView: View {
             message = "This song is shorter than 30 seconds."
             return
         }
+        player?.stop()
+        previewTimer?.invalidate()
+        previewTimer = nil
+        playing = false
         let asset = AVURLAsset(url: sourceURL)
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
             message = "Could not trim that song. Use mp3, m4a, wav, or aiff."
@@ -369,7 +398,19 @@ struct SongFilePicker: UIViewControllerRepresentable {
                 onError?("Use an mp3, m4a, wav, or aiff file.")
                 return
             }
-            onPick(url)
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let folder = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("UndugAudio-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let name = URL(fileURLWithPath: url.lastPathComponent).lastPathComponent
+                let localCopy = folder.appendingPathComponent(name)
+                try FileManager.default.copyItem(at: url, to: localCopy)
+                onPick(localCopy)
+            } catch {
+                onError?("Couldn’t copy that audio file into Undug. Try downloading it to Files first.")
+            }
         }
     }
 }

@@ -1,8 +1,35 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api, apiURL } from "./api";
 
 type User = { id: string; email: string; username: string; role: string; banned: boolean; demo: boolean };
+type ArtistProfile = {
+  id: string;
+  name: string;
+  city: string;
+  bio: string;
+  genres: string[];
+  weeklyListeners: number;
+  verified: boolean;
+  artworkURL: string | null;
+  links: string;
+};
+type ReviewSubmission = {
+  id: string;
+  artistID: string;
+  title: string;
+  primaryGenre: string;
+  bio: string;
+  explicit: boolean;
+  unreleased: boolean;
+  contributors: string;
+  sampleDisclosure: string;
+  rightsAttested: boolean;
+  clipURL: string | null;
+  artworkURL: string | null;
+  coverURL?: string | null;
+  artistProfile: ArtistProfile | null;
+};
 
 export function App() {
   return (
@@ -16,21 +43,49 @@ export function App() {
 
 function Protected() {
   const token = localStorage.getItem("undug.admin.token");
+  const [role, setRole] = useState<string | null>(() => localStorage.getItem("undug.admin.role"));
+  const [checkingRole, setCheckingRole] = useState(Boolean(token) && !localStorage.getItem("undug.admin.role"));
+
+  useEffect(() => {
+    if (!token || role) return;
+    let active = true;
+    api<{ user: { role: string } }>("/me")
+      .then((result) => {
+        if (!active) return;
+        setRole(result.user.role);
+        localStorage.setItem("undug.admin.role", result.user.role);
+      })
+      .catch(() => {
+        if (!active) return;
+        localStorage.removeItem("undug.admin.token");
+        localStorage.removeItem("undug.admin.role");
+        location.href = "/login";
+      })
+      .finally(() => { if (active) setCheckingRole(false); });
+    return () => { active = false; };
+  }, [role, token]);
+
   if (!token) return <Navigate to="/login" replace />;
+  if (checkingRole || !role) return <p className="muted auth-check">Checking reviewer access…</p>;
+  const isAdmin = role === "admin";
+  if (!isAdmin && role !== "reviewer") return <Navigate to="/login" replace />;
   return (
     <div className="shell">
       <nav>
         <strong>undug admin</strong>
-        <Link to="/">Dashboard</Link>
         <Link to="/moderation">Moderation</Link>
         <Link to="/reports">Reports</Link>
-        <Link to="/users">Users</Link>
-        <Link to="/catalog">Artists and tracks</Link>
-        <Link to="/legal">Legal</Link>
+        {isAdmin && <>
+          <Link to="/">Dashboard</Link>
+          <Link to="/users">Users</Link>
+          <Link to="/catalog">Artists and tracks</Link>
+          <Link to="/legal">Legal</Link>
+        </>}
         <button
           className="secondary"
           onClick={() => {
             localStorage.removeItem("undug.admin.token");
+            localStorage.removeItem("undug.admin.role");
             location.href = "/login";
           }}
         >
@@ -39,11 +94,12 @@ function Protected() {
       </nav>
       <main>
         <Routes>
-          <Route path="/" element={<DashboardPage />} />
+          <Route path="/" element={isAdmin ? <DashboardPage /> : <Navigate to="/moderation" replace />} />
           <Route path="/moderation" element={<ModerationPage />} />
           <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/users" element={<UsersPage />} />
-          <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/artists/:artistId" element={<ArtistReviewProfilePage />} />
+          <Route path="/users" element={isAdmin ? <UsersPage /> : <Navigate to="/moderation" replace />} />
+          <Route path="/catalog" element={isAdmin ? <CatalogPage /> : <Navigate to="/moderation" replace />} />
         </Routes>
       </main>
     </div>
@@ -64,8 +120,9 @@ function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      if (result.user.role !== "admin") throw new Error("Admin access only");
+      if (result.user.role !== "admin" && result.user.role !== "reviewer") throw new Error("Reviewer access only");
       localStorage.setItem("undug.admin.token", result.token);
+      localStorage.setItem("undug.admin.role", result.user.role);
       navigate("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in");
@@ -75,7 +132,7 @@ function LoginPage() {
   return (
     <form className="login card" onSubmit={onSubmit}>
       <h1>undug admin</h1>
-      <p className="muted">Admin accounts only. Role is checked on the server.</p>
+      <p className="muted">Sign in with an admin or reviewer account.</p>
       <p><input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" /></p>
       <p><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" /></p>
       {error && <p>{error}</p>}
@@ -105,32 +162,221 @@ function DashboardPage() {
 }
 
 function ModerationPage() {
-  const [items, setItems] = useState<any[]>([]);
-  const [reason, setReason] = useState("");
-  async function load() {
-    const data = await api<{ submissions: any[] }>("/admin/submissions");
-    setItems(data.submissions);
+  const [items, setItems] = useState<ReviewSubmission[]>([]);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [workingIDs, setWorkingIDs] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  async function load(): Promise<boolean> {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await api<{ submissions: ReviewSubmission[] }>("/admin/submissions");
+      setItems(data.submissions);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load review submissions.");
+      return false;
+    } finally {
+      setLoading(false);
+    }
   }
-  useEffect(() => { load().catch((err) => alert(err.message)); }, []);
+  async function decide(item: ReviewSubmission, decision: "approve" | "reject") {
+    const reason = reasons[item.id]?.trim() ?? "";
+    if (decision === "reject" && !reason) return;
+    setWorkingIDs((current) => [...current, item.id]);
+    setError("");
+    try {
+      const path = decision === "approve"
+        ? `/admin/submissions/${encodeURIComponent(item.id)}/approve`
+        : `/admin/submissions/${encodeURIComponent(item.id)}/reject`;
+      await api(path, {
+        method: "POST",
+        body: JSON.stringify(decision === "approve" ? {} : { reason }),
+      });
+      setItems((current) => current.filter((row) => row.id !== item.id));
+      setReasons((current) => { const next = { ...current }; delete next[item.id]; return next; });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not ${decision} this submission.`);
+    } finally {
+      setWorkingIDs((current) => current.filter((id) => id !== item.id));
+    }
+  }
+  useEffect(() => { void load(); }, []);
   return (
     <div>
-      <h1>Moderation queue</h1>
-      {items.length === 0 && <p className="muted">No pending submissions.</p>}
-      {items.map((item) => (
-        <div className="card" key={item.id}>
-          <h2>{item.title}</h2>
-          <p className="muted">{item.artistID} · {item.primaryGenre}</p>
-          <p>{item.bio}</p>
-          {item.clipURL && <audio controls src={item.clipURL} />}
-          <div className="row">
-            <button onClick={async () => { await api(`/admin/submissions/${item.id}/approve`, { method: "POST", body: "{}" }); await load(); }}>Approve</button>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reject reason" />
-            <button className="secondary" onClick={async () => { await api(`/admin/submissions/${item.id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }); setReason(""); await load(); }}>Reject</button>
-          </div>
+      <div className="page-heading">
+        <div>
+          <h1>Moderation queue</h1>
+          <p className="muted">Listen to the clip, review the artist profile, then make a decision.</p>
         </div>
+        <button className="secondary" onClick={() => { void load(); }} disabled={loading}>
+          {loading ? "Refreshing…" : "Refresh queue"}
+        </button>
+      </div>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {!loading && items.length === 0 && !error && <p className="muted">No pending submissions.</p>}
+      {items.map((item) => (
+        <article className="card review-card" key={item.id}>
+          <div className="review-title-row">
+            <div>
+              <h2>{item.title}</h2>
+              <p className="muted">{item.artistProfile?.name ?? item.artistID} · {item.primaryGenre}</p>
+            </div>
+            <Link className="profile-link" to={`/artists/${encodeURIComponent(item.artistID)}`}>
+              Artist profile <span aria-hidden="true">↗</span>
+            </Link>
+          </div>
+
+          <div className="review-media-grid">
+            <ReviewCoverPreview source={item.artworkURL ?? item.coverURL ?? null} title={item.title} />
+            <div className="review-audio-wrap">
+              <p className="review-label">Song preview</p>
+              {item.clipURL ? <ReviewAudioPreview source={item.clipURL} onRefresh={load} /> : (
+                <p className="notice error">The uploaded clip is missing its preview URL.</p>
+              )}
+            </div>
+          </div>
+
+          {item.bio && <p className="review-bio">{item.bio}</p>}
+          <div className="review-facts">
+            <span>{item.unreleased ? "Unreleased" : "Released"}</span>
+            {item.explicit && <span>Explicit</span>}
+            <span>{item.rightsAttested ? "Rights attested" : "Rights missing"}</span>
+            {item.contributors && <span>Contributors: {item.contributors}</span>}
+            {item.sampleDisclosure && <span>Samples: {item.sampleDisclosure}</span>}
+          </div>
+          {item.artistProfile?.links && safeExternalURL(item.artistProfile.links) && (
+            <p className="review-external-link">
+              <a href={safeExternalURL(item.artistProfile.links)!} target="_blank" rel="noreferrer">Open artist’s external profile ↗</a>
+            </p>
+          )}
+
+          <div className="review-actions">
+            <button onClick={() => { void decide(item, "approve"); }} disabled={workingIDs.includes(item.id)}>
+              {workingIDs.includes(item.id) ? "Saving…" : "Approve"}
+            </button>
+            <input
+              value={reasons[item.id] ?? ""}
+              onChange={(event) => setReasons((current) => ({ ...current, [item.id]: event.target.value }))}
+              placeholder="Reason required to reject"
+              aria-label={`Reject reason for ${item.title}`}
+              disabled={workingIDs.includes(item.id)}
+            />
+            <button
+              className="secondary"
+              onClick={() => { void decide(item, "reject"); }}
+              disabled={workingIDs.includes(item.id) || !(reasons[item.id] ?? "").trim()}
+            >
+              Reject
+            </button>
+          </div>
+        </article>
       ))}
     </div>
   );
+}
+
+function ReviewCoverPreview({ source, title }: { source: string | null; title: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [source]);
+  if (!source || failed) {
+    return <div className="review-cover review-cover-empty" aria-label="No cover art provided">No cover art</div>;
+  }
+  return <img className="review-cover" src={source} alt={`${title} cover art`} onError={() => setFailed(true)} />;
+}
+
+function ReviewAudioPreview({ source, onRefresh }: { source: string; onRefresh: () => Promise<boolean> }) {
+  const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    setFailed(false);
+    setReload(0);
+  }, [source]);
+
+  async function refreshPreview() {
+    setFailed(false);
+    try {
+      const refreshed = await onRefresh();
+      if (!refreshed) throw new Error("Preview refresh failed");
+      setReload((current) => current + 1);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  return (
+    <div className="review-audio">
+      <audio
+        key={`${source}-${reload}`}
+        controls
+        preload="metadata"
+        onCanPlay={() => setFailed(false)}
+        onError={() => setFailed(true)}
+      >
+        <source src={source} type="audio/mp4" />
+        Your browser does not support audio playback.
+      </audio>
+      {failed && (
+        <div className="review-audio-error" role="alert">
+          <span>Preview didn’t load. Refresh its secure media link and try again.</span>
+          <button className="secondary" onClick={() => { void refreshPreview(); }}>Refresh preview</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ArtistReviewProfilePage() {
+  const { artistId = "" } = useParams();
+  const [artist, setArtist] = useState<ArtistProfile | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setArtist(null);
+    setError("");
+    api<{ artist: ArtistProfile }>(`/admin/artists/${encodeURIComponent(artistId)}`)
+      .then((result) => { if (active) setArtist(result.artist); })
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Artist profile could not be loaded."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [artistId]);
+
+  if (loading) return <p className="muted">Loading artist profile…</p>;
+  if (!artist) return <div><p className="notice error" role="alert">{error || "Artist profile not found."}</p><Link to="/moderation">Back to moderation</Link></div>;
+  const externalURL = safeExternalURL(artist.links);
+  return (
+    <div>
+      <p><Link to="/moderation">← Back to moderation</Link></p>
+      <article className="card artist-review-profile">
+        {artist.artworkURL && <img src={artist.artworkURL} alt={`${artist.name} profile`} />}
+        <div>
+          <p className="muted">Artist profile · {artist.id}</p>
+          <h1>{artist.name}{artist.verified ? " ✓" : ""}</h1>
+          <p className="muted">{[artist.city, ...artist.genres].filter(Boolean).join(" · ")}</p>
+          <p>{artist.bio || "This artist has not added a bio yet."}</p>
+          <p className="muted">{artist.weeklyListeners} weekly listeners</p>
+          {externalURL ? <a href={externalURL} target="_blank" rel="noreferrer">Open artist’s external profile ↗</a> : (
+            <p className="muted">No external artist link provided.</p>
+          )}
+        </div>
+      </article>
+    </div>
+  );
+}
+
+function safeExternalURL(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  const normalized = value.includes("://") ? value : `https://${value}`;
+  try {
+    const url = new URL(normalized);
+    return ["http:", "https:"].includes(url.protocol) && url.hostname ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 function ReportsPage() {

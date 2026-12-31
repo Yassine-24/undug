@@ -76,6 +76,30 @@ main { padding: 28px; }
 .notice.error { color: #ffe1d8; background: #512b2b; }
 .notice.success { color: #d9f3ac; background: #293522; }
 .login { max-width: 360px; margin: 12vh auto; }
+.auth-check { padding: 24px; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.page-heading h1 { margin-bottom: 6px; }
+.page-heading p { margin-top: 0; }
+.review-card { padding: 18px; }
+.review-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.review-title-row h2 { margin: 0 0 5px; }
+.review-title-row p { margin: 0; }
+.profile-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; white-space: nowrap; }
+.review-media-grid { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 16px; margin: 16px 0; }
+.review-cover { display: block; width: 112px; height: 112px; object-fit: cover; border-radius: 12px; background: #2a2c2f; }
+.review-cover-empty { display: grid; place-items: center; color: #c8a77e; font-size: 12px; text-align: center; padding: 10px; }
+.review-audio-wrap { min-width: 0; }
+.review-label { margin: 0 0 7px; color: #c8a77e; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.review-audio audio { display: block; width: 100%; min-width: 230px; }
+.review-audio-error { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 8px; color: #ffe1d8; font-size: 13px; }
+.review-bio { white-space: pre-wrap; }
+.review-facts { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+.review-facts span { background: rgba(98, 104, 90, .45); border-radius: 99px; padding: 5px 9px; font-size: 12px; }
+.review-external-link { margin: 8px 0 14px; }
+.review-actions { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto; gap: 8px; align-items: center; margin-top: 16px; }
+.artist-review-profile { display: grid; grid-template-columns: minmax(140px, 240px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.artist-review-profile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 14px; }
+.artist-review-profile h1 { margin-top: 4px; }
 table { width: 100%; border-collapse: collapse; }
 td, th { text-align: left; padding: 8px; border-bottom: 1px solid #62685a; }
 @media (max-width: 860px) {
@@ -84,4 +108,13 @@ td, th { text-align: left; padding: 8px; border-bottom: 1px solid #62685a; }
   nav a { margin: 0; white-space: nowrap; }
   nav button { white-space: nowrap; }
   main { padding: 18px; overflow-x: auto; }
+}
+@media (max-width: 580px) {
+  .page-heading, .review-title-row { align-items: flex-start; flex-direction: column; }
+  .review-media-grid { grid-template-columns: 82px minmax(0, 1fr); gap: 12px; }
+  .review-cover { width: 82px; height: 82px; }
+  .review-audio audio { min-width: 0; }
+  .review-actions { grid-template-columns: 1fr; }
+  .artist-review-profile { grid-template-columns: 1fr; }
+  .artist-review-profile img { max-width: 200px; }
 }

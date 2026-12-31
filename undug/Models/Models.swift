@@ -56,6 +56,33 @@ enum SubmissionStatus: String, Codable {
     case withdrawn
 }
 
+struct ReviewerArtistProfile: Codable, Hashable {
+    var id: String
+    var name: String
+    var city: String
+    var bio: String
+    var genres: [String]
+    var weeklyListeners: Int
+    var verified: Bool
+    var artwork: String
+    var artworkURL: String?
+    var links: String?
+
+    var artist: Artist {
+        Artist(
+            id: id,
+            name: name,
+            city: city,
+            bio: bio,
+            genres: genres,
+            weeklyListeners: weeklyListeners,
+            verified: verified,
+            artwork: artwork,
+            links: links
+        )
+    }
+}
+
 enum ReportKind: String, Codable, CaseIterable, Identifiable {
     case track
     case artist
@@ -407,9 +434,12 @@ struct Submission: Identifiable, Codable, Hashable {
     var contributors: String
     var sampleDisclosure: String
     var clipFileName: String
+    var clipURL: String? = nil
     /// Optional track cover. Empty when the artist did not add one.
     var artworkFileName: String
+    var artworkURL: String? = nil
     var profilePhotoFileName: String = ""
+    var artistProfile: ReviewerArtistProfile? = nil
     /// Seconds into the clip where the excerpt should start.
     var excerptStartSeconds: Double = 0
     var status: SubmissionStatus
@@ -419,7 +449,7 @@ struct Submission: Identifiable, Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, artistID, title, primaryGenre, secondaryGenre, descriptors, explicit
         case unreleased, plannedReleaseDate, bio, rightsAttested, contributors, sampleDisclosure
-        case clipFileName, artworkFileName, profilePhotoFileName, excerptStartSeconds, status, reviewerNote, createdAt
+        case clipFileName, clipURL, artworkFileName, artworkURL, coverURL, profilePhotoFileName, artistProfile, excerptStartSeconds, status, reviewerNote, createdAt
     }
 
     init(
@@ -437,8 +467,11 @@ struct Submission: Identifiable, Codable, Hashable {
         contributors: String,
         sampleDisclosure: String,
         clipFileName: String,
+        clipURL: String? = nil,
         artworkFileName: String,
+        artworkURL: String? = nil,
         profilePhotoFileName: String = "",
+        artistProfile: ReviewerArtistProfile? = nil,
         excerptStartSeconds: Double = 0,
         status: SubmissionStatus,
         reviewerNote: String?,
@@ -458,8 +491,11 @@ struct Submission: Identifiable, Codable, Hashable {
         self.contributors = contributors
         self.sampleDisclosure = sampleDisclosure
         self.clipFileName = clipFileName
+        self.clipURL = clipURL
         self.artworkFileName = artworkFileName
+        self.artworkURL = artworkURL
         self.profilePhotoFileName = profilePhotoFileName
+        self.artistProfile = artistProfile
         self.excerptStartSeconds = excerptStartSeconds
         self.status = status
         self.reviewerNote = reviewerNote
@@ -482,12 +518,44 @@ struct Submission: Identifiable, Codable, Hashable {
         contributors = try container.decode(String.self, forKey: .contributors)
         sampleDisclosure = try container.decode(String.self, forKey: .sampleDisclosure)
         clipFileName = try container.decode(String.self, forKey: .clipFileName)
+        clipURL = try container.decodeIfPresent(String.self, forKey: .clipURL)
         artworkFileName = try container.decodeIfPresent(String.self, forKey: .artworkFileName) ?? ""
+        artworkURL = try container.decodeIfPresent(String.self, forKey: .artworkURL)
+            ?? container.decodeIfPresent(String.self, forKey: .coverURL)
         profilePhotoFileName = try container.decodeIfPresent(String.self, forKey: .profilePhotoFileName) ?? ""
+        artistProfile = try container.decodeIfPresent(ReviewerArtistProfile.self, forKey: .artistProfile)
         excerptStartSeconds = try container.decodeIfPresent(Double.self, forKey: .excerptStartSeconds) ?? 0
         status = try container.decode(SubmissionStatus.self, forKey: .status)
         reviewerNote = try container.decodeIfPresent(String.self, forKey: .reviewerNote)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(artistID, forKey: .artistID)
+        try container.encode(title, forKey: .title)
+        try container.encode(primaryGenre, forKey: .primaryGenre)
+        try container.encodeIfPresent(secondaryGenre, forKey: .secondaryGenre)
+        try container.encode(descriptors, forKey: .descriptors)
+        try container.encode(explicit, forKey: .explicit)
+        try container.encode(unreleased, forKey: .unreleased)
+        try container.encodeIfPresent(plannedReleaseDate, forKey: .plannedReleaseDate)
+        try container.encode(bio, forKey: .bio)
+        try container.encode(rightsAttested, forKey: .rightsAttested)
+        try container.encode(contributors, forKey: .contributors)
+        try container.encode(sampleDisclosure, forKey: .sampleDisclosure)
+        try container.encode(clipFileName, forKey: .clipFileName)
+        try container.encodeIfPresent(clipURL, forKey: .clipURL)
+        try container.encode(artworkFileName, forKey: .artworkFileName)
+        try container.encodeIfPresent(artworkURL, forKey: .artworkURL)
+        try container.encodeIfPresent(artworkURL, forKey: .coverURL)
+        try container.encode(profilePhotoFileName, forKey: .profilePhotoFileName)
+        try container.encodeIfPresent(artistProfile, forKey: .artistProfile)
+        try container.encode(excerptStartSeconds, forKey: .excerptStartSeconds)
+        try container.encode(status, forKey: .status)
+        try container.encodeIfPresent(reviewerNote, forKey: .reviewerNote)
+        try container.encode(createdAt, forKey: .createdAt)
     }
 }
 
