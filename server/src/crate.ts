@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool, query } from "./db.js";
 import { localDayKey, normalizeTimeZone } from "./day.js";
-import { buildCrate, dailyCount, type RankArtist, type RankTrack } from "./ranking.js";
+import { bumpTasteRevision, currentRevision, drawDailyPicks, drawExtraPicks, persistDrawnContext } from "./picks.js";
 
 export type CrateDecision = {
   trackID: string;
@@ -18,6 +18,8 @@ export type CratePayload = {
   recapSeen: boolean;
   opened: boolean;
   decisions: CrateDecision[];
+  tasteRevision?: number;
+  currentRevision?: number;
 };
 
 type CrateRow = {
@@ -68,7 +70,7 @@ async function loadDecisions(client: PoolClient, crateId: string): Promise<Crate
   }));
 }
 
-function payload(row: CrateRow, decisions: CrateDecision[]): CratePayload {
+function payload(row: CrateRow, decisions: CrateDecision[], revisions?: { tasteRevision?: number; currentRevision?: number }): CratePayload {
   return {
     crateId: row.id,
     dateKey: row.day,
@@ -77,6 +79,8 @@ function payload(row: CrateRow, decisions: CrateDecision[]): CratePayload {
     recapSeen: row.recap_seen,
     opened: row.opened,
     decisions,
+    tasteRevision: revisions?.tasteRevision,
+    currentRevision: revisions?.currentRevision,
   };
 }
 
@@ -91,55 +95,9 @@ async function readCrate(client: PoolClient, userId: string, day: string, lock: 
   return result.rows[0] ?? null;
 }
 
-async function generateTrackIDs(client: PoolClient, userId: string, day: string): Promise<string[]> {
-  const profile = await client.query<{
-    favorite_genres: string[];
-    favorite_artist_ids: string[];
-    personalization: boolean;
-  }>("SELECT favorite_genres, favorite_artist_ids, personalization FROM profiles WHERE user_id = $1", [userId]);
-  const artists = await client.query<{ id: string; weekly_listeners: number }>("SELECT id, weekly_listeners FROM artists");
-  const tracks = await client.query<{
-    id: string;
-    artist_id: string;
-    primary_genre: string;
-    secondary_genre: string | null;
-    descriptors: string[];
-    status: string;
-  }>("SELECT id, artist_id, primary_genre, secondary_genre, descriptors, status FROM tracks");
-  const saved = await client.query<{ track_id: string }>("SELECT track_id FROM saved_records WHERE user_id = $1", [userId]);
-  const follows = await client.query<{ artist_id: string }>("SELECT artist_id FROM follows WHERE user_id = $1", [userId]);
-  const blocks = await client.query<{ artist_id: string }>("SELECT artist_id FROM blocks WHERE user_id = $1", [userId]);
-  const skips = await client.query<{ genre: string; count: number }>("SELECT genre, count FROM skip_counts WHERE user_id = $1", [userId]);
-  const heard = await client.query<{ track_id: string; heard_at: Date }>("SELECT track_id, heard_at FROM heard_tracks WHERE user_id = $1", [userId]);
-  const rankArtists: RankArtist[] = artists.rows.map((row) => ({ id: row.id, weeklyListeners: row.weekly_listeners }));
-  const rankTracks: RankTrack[] = tracks.rows.map((row) => ({
-    id: row.id,
-    artistId: row.artist_id,
-    primaryGenre: row.primary_genre,
-    secondaryGenre: row.secondary_genre,
-    descriptors: row.descriptors,
-    status: row.status,
-  }));
-  const available = rankTracks.filter((track) => track.status === "approved");
-  const count = dailyCount(new Set(available.map((track) => track.artistId)).size);
-  const picks = buildCrate({
-    artists: rankArtists,
-    tracks: rankTracks,
-    favoriteGenres: profile.rows[0]?.favorite_genres ?? [],
-    favoriteArtistIDs: profile.rows[0]?.favorite_artist_ids ?? [],
-    savedTrackIDs: saved.rows.map((row) => row.track_id),
-    follows: new Set(follows.rows.map((row) => row.artist_id)),
-    blocked: new Set(blocks.rows.map((row) => row.artist_id)),
-    skipCounts: Object.fromEntries(skips.rows.map((row) => [row.genre, row.count])),
-    heard: Object.fromEntries(heard.rows.map((row) => [row.track_id, row.heard_at])),
-    personalization: profile.rows[0]?.personalization ?? true,
-    excludedTrackIDs: new Set(),
-    excludedArtistIDs: new Set(),
-    count,
-    now: new Date(),
-    dayKey: day,
-  });
-  return picks.map((track) => track.id);
+async function generateTrackIDs(client: PoolClient, userId: string, day: string, crateId: string): Promise<string[]> {
+  const drawn = await drawDailyPicks(client, userId, day, crateId, new Date());
+  return drawn.ids;
 }
 
 export async function rememberTimeZone(userId: string, timeZone: string) {
@@ -152,23 +110,26 @@ export async function ensureCrate(userId: string, timeZone: string, now = new Da
   return withTransaction(async (client) => {
     let row = await readCrate(client, userId, day, true);
     if (!row) {
-      const ids = await generateTrackIDs(client, userId, day);
+      const crateId = crypto.randomUUID();
+      const drawn = await drawDailyPicks(client, userId, day, crateId, now);
       await client.query(
-        `INSERT INTO daily_crates (id, user_id, day, track_ids, timezone)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO daily_crates (id, user_id, day, track_ids, timezone, ranking_version, taste_revision, draw_seed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (user_id, day) DO NOTHING`,
-        [crypto.randomUUID(), userId, day, ids, zone],
+        [crateId, userId, day, drawn.ids, zone, drawn.rankingVersion, drawn.tasteRevision, drawn.seed],
       );
+      await persistDrawnContext(client, userId, { crateId }, drawn.picks, drawn.catalog);
       await client.query(
         `INSERT INTO crate_history (user_id, day, track_ids)
          VALUES ($1, $2, $3)
          ON CONFLICT (user_id, day) DO NOTHING`,
-        [userId, day, ids],
+        [userId, day, drawn.ids],
       );
       row = await readCrate(client, userId, day, true);
     }
     if (!row) throw new CrateError(500, "Could not lock today's crate");
-    return payload(row, await loadDecisions(client, row.id));
+    const revision = await currentRevision(client, userId);
+    return payload(row, await loadDecisions(client, row.id), { tasteRevision: revision, currentRevision: revision });
   });
 }
 
@@ -178,16 +139,41 @@ export async function openCrate(userId: string, timeZone: string): Promise<Crate
   return { ...crate, opened: true };
 }
 
+export type DecisionOptions = {
+  requestId?: string;
+  batchId?: string;
+  expectedIndex?: number;
+  unavailable?: boolean;
+  decisionId?: string;
+};
+
 export async function recordAction(
   userId: string,
   timeZone: string,
   trackId: string,
   action: "dig" | "skip",
   listenSeconds: number,
-): Promise<CratePayload> {
+  options: DecisionOptions = {},
+): Promise<CratePayload | ExtraBatchPayload> {
   const zone = normalizeTimeZone(timeZone);
   const day = localDayKey(zone);
   return withTransaction(async (client) => {
+    await client.query("SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE", [userId]);
+    if (options.requestId) {
+      const receipt = await readReceipt(client, userId, options.requestId);
+      if (receipt) {
+        if (receipt.payload_fingerprint !== fingerprint(action, trackId, listenSeconds, options)) {
+          throw new CrateError(409, "That request ID was already used with a different payload");
+        }
+        return latestBatchState(client, userId, day, options.batchId);
+      }
+    }
+    if (options.batchId) {
+      const daily = await readCrate(client, userId, day, false);
+      if (!daily || daily.id !== options.batchId) {
+        return recordExtraAction(client, userId, day, trackId, action, listenSeconds, options);
+      }
+    }
     await ensureCrateLocked(client, userId, day, zone);
     const row = await readCrate(client, userId, day, true);
     if (!row) throw new CrateError(500, "Could not lock today's crate");
@@ -210,12 +196,23 @@ export async function recordAction(
     if (expected !== trackId) {
       throw new CrateError(409, "That track is not the current crate pick");
     }
+    if (options.expectedIndex != null && options.expectedIndex !== row.current_index) {
+      throw new CrateError(409, "That crate position is stale");
+    }
+
+    const context = await client.query<{ id: string; playable_seconds: number | null }>(
+      "SELECT id, playable_seconds FROM pick_context WHERE crate_id = $1 AND track_id = $2",
+      [row.id, trackId],
+    );
+    const playable = context.rows[0]?.playable_seconds;
+    const clamped = playable && Number.isFinite(playable) ? Math.min(listenSeconds, playable) : listenSeconds;
+    const ignored = Boolean(options.unavailable);
 
     try {
       await client.query(
-        `INSERT INTO crate_events (id, user_id, track_id, day, action, listen_seconds, crate_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [crypto.randomUUID(), userId, trackId, day, action, listenSeconds, row.id],
+        `INSERT INTO crate_events (id, user_id, track_id, day, action, listen_seconds, crate_id, request_id, ignored_for_learning)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [crypto.randomUUID(), userId, trackId, day, action, clamped, row.id, options.requestId ?? null, ignored],
       );
     } catch (error) {
       const code = (error as { code?: string }).code;
@@ -226,18 +223,34 @@ export async function recordAction(
       }
       throw error;
     }
+    if (context.rows[0]) {
+      await client.query(
+        "UPDATE crate_events SET pick_context_id = $2, playable_seconds = $3 WHERE crate_id = $1 AND track_id = $4 AND undone = false",
+        [row.id, context.rows[0].id, context.rows[0].playable_seconds, trackId],
+      );
+    }
+    if (!ignored) await bumpTasteRevision(client, userId);
     await client.query(
       `INSERT INTO heard_tracks (user_id, track_id, heard_at) VALUES ($1, $2, now())
        ON CONFLICT (user_id, track_id) DO UPDATE SET heard_at = now()`,
       [userId, trackId],
     );
     await client.query("INSERT INTO dig_days (user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, day]);
-    if (action === "dig") {
+    if (ignored) {
+      // Unavailable slots advance without taste evidence.
+    } else if (action === "dig") {
+      const existingSave = await client.query("SELECT 1 FROM saved_records WHERE user_id = $1 AND track_id = $2", [userId, trackId]);
       await client.query(
         "INSERT INTO saved_records (user_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         [userId, trackId],
       );
-    } else {
+      if (!existingSave.rowCount) {
+        await client.query(
+          "UPDATE crate_events SET created_save = true WHERE crate_id = $1 AND track_id = $2 AND undone = false",
+          [row.id, trackId],
+        );
+      }
+    } else if (!ignored) {
       const track = await client.query<{ primary_genre: string }>("SELECT primary_genre FROM tracks WHERE id = $1", [trackId]);
       if (track.rows[0]) {
         await client.query(
@@ -255,19 +268,30 @@ export async function recordAction(
     );
     const updated = await readCrate(client, userId, day, false);
     if (!updated) throw new CrateError(500, "Could not reload today's crate");
-    return payload(updated, await loadDecisions(client, updated.id));
+    const result = payload(updated, await loadDecisions(client, updated.id));
+    if (options.requestId) {
+      await writeReceipt(client, userId, options.requestId, action, row.id, fingerprint(action, trackId, listenSeconds, options), row.id);
+    }
+    return result;
   });
 }
 
-export async function undoAction(userId: string, timeZone: string): Promise<CratePayload> {
+export async function undoAction(userId: string, timeZone: string, options: DecisionOptions = {}): Promise<CratePayload | ExtraBatchPayload> {
   const zone = normalizeTimeZone(timeZone);
   const day = localDayKey(zone);
   return withTransaction(async (client) => {
+    await client.query("SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE", [userId]);
+    if (options.batchId) {
+      const daily = await readCrate(client, userId, day, false);
+      if (!daily || daily.id !== options.batchId) {
+        return undoExtraAction(client, userId, options);
+      }
+    }
     await ensureCrateLocked(client, userId, day, zone);
     const row = await readCrate(client, userId, day, true);
     if (!row) throw new CrateError(500, "Could not lock today's crate");
-    const last = await client.query<{ id: string; track_id: string; action: string }>(
-      `SELECT id, track_id, action FROM crate_events
+    const last = await client.query<{ id: string; track_id: string; action: string; created_save: boolean }>(
+      `SELECT id, track_id, action, created_save FROM crate_events
        WHERE crate_id = $1 AND undone = false
        ORDER BY created_at DESC LIMIT 1`,
       [row.id],
@@ -282,9 +306,10 @@ export async function undoAction(userId: string, timeZone: string): Promise<Crat
       "UPDATE daily_crates SET current_index = $2, recap_seen = false WHERE id = $1",
       [row.id, index],
     );
-    if (event.action === "dig") {
+    if (event.action === "dig" && event.created_save) {
       await client.query("DELETE FROM saved_records WHERE user_id = $1 AND track_id = $2", [userId, event.track_id]);
     }
+    await bumpTasteRevision(client, userId);
     await client.query("DELETE FROM heard_tracks WHERE user_id = $1 AND track_id = $2", [userId, event.track_id]);
     const updated = await readCrate(client, userId, day, false);
     if (!updated) throw new CrateError(500, "Could not reload today's crate");
@@ -293,20 +318,22 @@ export async function undoAction(userId: string, timeZone: string): Promise<Crat
 }
 
 async function ensureCrateLocked(client: PoolClient, userId: string, day: string, zone: string) {
-  const existing = await readCrate(client, userId, day, true);
+    const existing = await readCrate(client, userId, day, true);
   if (existing) return;
-  const ids = await generateTrackIDs(client, userId, day);
+  const crateId = crypto.randomUUID();
+  const drawn = await drawDailyPicks(client, userId, day, crateId, new Date());
   await client.query(
-    `INSERT INTO daily_crates (id, user_id, day, track_ids, timezone)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO daily_crates (id, user_id, day, track_ids, timezone, ranking_version, taste_revision, draw_seed)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (user_id, day) DO NOTHING`,
-    [crypto.randomUUID(), userId, day, ids, zone],
+    [crateId, userId, day, drawn.ids, zone, drawn.rankingVersion, drawn.tasteRevision, drawn.seed],
   );
+  await persistDrawnContext(client, userId, { crateId }, drawn.picks, drawn.catalog);
   await client.query(
     `INSERT INTO crate_history (user_id, day, track_ids)
      VALUES ($1, $2, $3)
      ON CONFLICT (user_id, day) DO NOTHING`,
-    [userId, day, ids],
+    [userId, day, drawn.ids],
   );
 }
 
@@ -336,8 +363,11 @@ export async function refreshUnopenedTodayCrates(): Promise<number> {
       );
       if (events.rows.length) return false;
 
-      const trackIDs = await generateTrackIDs(client, candidate.user_id, candidate.day);
-      await client.query("UPDATE daily_crates SET track_ids = $2 WHERE id = $1", [row.id, trackIDs]);
+      await client.query("DELETE FROM pick_context WHERE crate_id = $1", [row.id]);
+      const drawn = await drawDailyPicks(client, candidate.user_id, candidate.day, row.id, new Date());
+      const trackIDs = drawn.ids;
+      await persistDrawnContext(client, candidate.user_id, { crateId: row.id }, drawn.picks, drawn.catalog);
+      await client.query("UPDATE daily_crates SET track_ids = $2, ranking_version = $3, taste_revision = $4, draw_seed = $5 WHERE id = $1", [row.id, trackIDs, drawn.rankingVersion, drawn.tasteRevision, drawn.seed]);
       await client.query(
         "UPDATE crate_history SET track_ids = $3 WHERE user_id = $1 AND day = $2",
         [candidate.user_id, candidate.day, trackIDs],
@@ -347,6 +377,316 @@ export async function refreshUnopenedTodayCrates(): Promise<number> {
     if (updated) refreshed += 1;
   }
   return refreshed;
+}
+
+export type ExtraBatchPayload = {
+  batchId: string;
+  dateKey: string;
+  trackIDs: string[];
+  currentIndex: number;
+  decisions: CrateDecision[];
+  tasteRevision: number;
+  currentRevision: number;
+  exhausted: boolean;
+};
+
+export async function createExtras(
+  userId: string,
+  timeZone: string,
+  requestId: string,
+  count: number,
+): Promise<ExtraBatchPayload> {
+  const zone = normalizeTimeZone(timeZone);
+  const day = localDayKey(zone);
+  return withTransaction(async (client) => {
+    await client.query("SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE", [userId]);
+    const existing = await client.query<{
+      id: string;
+      day: string;
+      track_ids: string[];
+      current_index: number;
+      taste_revision: number | null;
+      exhausted: boolean;
+    }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND request_id = $2", [
+      userId,
+      requestId,
+    ]);
+    if (existing.rows[0]) {
+      return extraPayload(client, userId, existing.rows[0]);
+    }
+    await ensureCrateLocked(client, userId, day, zone);
+    const batchId = crypto.randomUUID();
+    const drawn = await drawExtraPicks(client, userId, day, batchId, count, new Date());
+    await client.query(
+      `INSERT INTO extra_batches (
+         id, user_id, day, timezone, request_id, track_ids, ranking_version, taste_revision, draw_seed, exhausted
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [batchId, userId, day, zone, requestId, drawn.ids, drawn.rankingVersion, drawn.tasteRevision, drawn.seed, drawn.exhausted],
+    );
+    await persistDrawnContext(client, userId, { extraBatchId: batchId }, drawn.picks, drawn.catalog);
+    const revision = await currentRevision(client, userId);
+    return {
+      batchId,
+      dateKey: day,
+      trackIDs: drawn.ids,
+      currentIndex: 0,
+      decisions: [],
+      tasteRevision: drawn.tasteRevision,
+      currentRevision: revision,
+      exhausted: drawn.exhausted,
+    };
+  });
+}
+
+export async function listExtras(userId: string, timeZone: string): Promise<ExtraBatchPayload[]> {
+  const zone = normalizeTimeZone(timeZone);
+  const day = localDayKey(zone);
+  return withTransaction(async (client) => {
+    const rows = await client.query<{
+      id: string;
+      day: string;
+      track_ids: string[];
+      current_index: number;
+      taste_revision: number | null;
+      exhausted: boolean;
+    }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND day = $2 ORDER BY created_at ASC", [
+      userId,
+      day,
+    ]);
+    const payloads: ExtraBatchPayload[] = [];
+    for (const row of rows.rows) payloads.push(await extraPayload(client, userId, row));
+    return payloads;
+  });
+}
+
+async function extraPayload(
+  client: PoolClient,
+  userId: string,
+  row: { id: string; day: string; track_ids: string[]; current_index: number; taste_revision: number | null; exhausted: boolean },
+): Promise<ExtraBatchPayload> {
+  const decisions = await client.query<{ track_id: string; action: "dig" | "skip"; listen_seconds: number }>(
+    `SELECT track_id, action, listen_seconds FROM crate_events
+     WHERE extra_batch_id = $1 AND undone = false ORDER BY created_at ASC`,
+    [row.id],
+  );
+  return {
+    batchId: row.id,
+    dateKey: row.day,
+    trackIDs: row.track_ids,
+    currentIndex: row.current_index,
+    decisions: decisions.rows.map((item) => ({
+      trackID: item.track_id,
+      action: item.action,
+      listenSeconds: item.listen_seconds,
+    })),
+    tasteRevision: Number(row.taste_revision ?? 0),
+    currentRevision: await currentRevision(client, userId),
+    exhausted: row.exhausted || row.track_ids.length === 0,
+  };
+}
+
+export async function recordRevisit(
+  userId: string,
+  timeZone: string,
+  trackId: string,
+  playbackId?: string,
+): Promise<void> {
+  const saved = await query("SELECT 1 FROM saved_records WHERE user_id = $1 AND track_id = $2", [userId, trackId]);
+  if (!saved.rowCount) throw new CrateError(404, "Track is not in the Dug library");
+  await query(
+    "UPDATE saved_records SET last_revisited_at = now() WHERE user_id = $1 AND track_id = $2",
+    [userId, trackId],
+  );
+  if (!playbackId) return;
+  const track = await query<{ artist_id: string; primary_genre: string; secondary_genre: string | null; descriptors: string[] }>(
+    "SELECT artist_id, primary_genre, secondary_genre, descriptors FROM tracks WHERE id = $1",
+    [trackId],
+  );
+  const day = localDayKey(normalizeTimeZone(timeZone));
+  const features = track.rows[0];
+  await query(
+    `INSERT INTO revisit_events (id, user_id, playback_id, track_id, day, artist_id, genre_ids, tag_ids)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (user_id, playback_id) DO NOTHING`,
+    [
+      crypto.randomUUID(),
+      userId,
+      playbackId,
+      trackId,
+      day,
+      features?.artist_id ?? null,
+      [features?.primary_genre, features?.secondary_genre].filter(Boolean),
+      features?.descriptors ?? [],
+    ],
+  );
+}
+
+function fingerprint(action: string, trackId: string, listenSeconds: number, options: DecisionOptions): string {
+  return JSON.stringify({
+    action,
+    trackId,
+    listenSeconds,
+    batchId: options.batchId ?? null,
+    expectedIndex: options.expectedIndex ?? null,
+    unavailable: Boolean(options.unavailable),
+  });
+}
+
+async function readReceipt(client: PoolClient, userId: string, requestId: string) {
+  const row = await client.query<{ payload_fingerprint: string }>(
+    "SELECT payload_fingerprint FROM request_receipts WHERE user_id = $1 AND request_id = $2",
+    [userId, requestId],
+  );
+  return row.rows[0] ?? null;
+}
+
+async function writeReceipt(
+  client: PoolClient,
+  userId: string,
+  requestId: string,
+  operation: string,
+  target: string,
+  payloadFingerprint: string,
+  resultRef: string,
+) {
+  await client.query(
+    `INSERT INTO request_receipts (user_id, request_id, operation, target, payload_fingerprint, result_ref)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT DO NOTHING`,
+    [userId, requestId, operation, target, payloadFingerprint, resultRef],
+  );
+}
+
+async function latestBatchState(client: PoolClient, userId: string, day: string, batchId?: string) {
+  if (batchId) {
+    const extra = await client.query<{
+      id: string;
+      day: string;
+      track_ids: string[];
+      current_index: number;
+      taste_revision: number | null;
+      exhausted: boolean;
+    }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND id = $2", [
+      userId,
+      batchId,
+    ]);
+    if (extra.rows[0]) return extraPayload(client, userId, extra.rows[0]);
+  }
+  const row = await readCrate(client, userId, day, false);
+  if (!row) throw new CrateError(404, "Batch not found");
+  return payload(row, await loadDecisions(client, row.id));
+}
+
+async function recordExtraAction(
+  client: PoolClient,
+  userId: string,
+  day: string,
+  trackId: string,
+  action: "dig" | "skip",
+  listenSeconds: number,
+  options: DecisionOptions,
+): Promise<ExtraBatchPayload> {
+  const batch = await client.query<{
+    id: string;
+    day: string;
+    track_ids: string[];
+    current_index: number;
+    taste_revision: number | null;
+    exhausted: boolean;
+  }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND id = $2 FOR UPDATE", [
+    userId,
+    options.batchId,
+  ]);
+  const row = batch.rows[0];
+  if (!row) throw new CrateError(404, "Batch not found");
+  if (!row.track_ids.includes(trackId)) throw new CrateError(409, "That track is not in this extras batch");
+  if (row.current_index >= row.track_ids.length) throw new CrateError(409, "This extras batch is already finished");
+  if (row.track_ids[row.current_index] !== trackId) throw new CrateError(409, "That track is not the current extras pick");
+  if (options.expectedIndex != null && options.expectedIndex !== row.current_index) {
+    throw new CrateError(409, "That extras position is stale");
+  }
+  const context = await client.query<{ id: string; playable_seconds: number | null }>(
+    "SELECT id, playable_seconds FROM pick_context WHERE extra_batch_id = $1 AND track_id = $2",
+    [row.id, trackId],
+  );
+  const playable = context.rows[0]?.playable_seconds;
+  const clamped = playable && Number.isFinite(playable) ? Math.min(listenSeconds, playable) : listenSeconds;
+  await client.query(
+    `INSERT INTO crate_events (id, user_id, track_id, day, action, listen_seconds, extra_batch_id, request_id, pick_context_id, playable_seconds, ignored_for_learning)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [
+      crypto.randomUUID(),
+      userId,
+      trackId,
+      day,
+      action,
+      clamped,
+      row.id,
+      options.requestId ?? null,
+      context.rows[0]?.id ?? null,
+      playable ?? null,
+      Boolean(options.unavailable),
+    ],
+  );
+  if (!options.unavailable) {
+    await bumpTasteRevision(client, userId);
+    if (action === "dig") {
+      await client.query("INSERT INTO saved_records (user_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, trackId]);
+    }
+  }
+  await client.query("UPDATE extra_batches SET current_index = current_index + 1 WHERE id = $1", [row.id]);
+  if (options.requestId) {
+    await writeReceipt(client, userId, options.requestId, action, row.id, fingerprint(action, trackId, listenSeconds, options), row.id);
+  }
+  const updated = await client.query<{
+    id: string;
+    day: string;
+    track_ids: string[];
+    current_index: number;
+    taste_revision: number | null;
+    exhausted: boolean;
+  }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE id = $1", [row.id]);
+  return extraPayload(client, userId, updated.rows[0]);
+}
+
+async function undoExtraAction(client: PoolClient, userId: string, options: DecisionOptions): Promise<ExtraBatchPayload> {
+  const batch = await client.query<{
+    id: string;
+    day: string;
+    track_ids: string[];
+    current_index: number;
+    taste_revision: number | null;
+    exhausted: boolean;
+  }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE user_id = $1 AND id = $2 FOR UPDATE", [
+    userId,
+    options.batchId,
+  ]);
+  const row = batch.rows[0];
+  if (!row) throw new CrateError(404, "Batch not found");
+  const last = await client.query<{ id: string; track_id: string; action: string }>(
+    `SELECT id, track_id, action FROM crate_events
+     WHERE extra_batch_id = $1 AND undone = false
+     ORDER BY created_at DESC LIMIT 1`,
+    [row.id],
+  );
+  const event = last.rows[0];
+  if (!event) return extraPayload(client, userId, row);
+  if (options.decisionId && options.decisionId !== event.id) throw new CrateError(409, "That undo does not match the latest extras decision");
+  await client.query("UPDATE crate_events SET undone = true WHERE id = $1", [event.id]);
+  await client.query("UPDATE extra_batches SET current_index = GREATEST(0, current_index - 1) WHERE id = $1", [row.id]);
+  if (event.action === "dig") {
+    await client.query("DELETE FROM saved_records WHERE user_id = $1 AND track_id = $2", [userId, event.track_id]);
+  }
+  await bumpTasteRevision(client, userId);
+  const updated = await client.query<{
+    id: string;
+    day: string;
+    track_ids: string[];
+    current_index: number;
+    taste_revision: number | null;
+    exhausted: boolean;
+  }>("SELECT id, day::text, track_ids, current_index, taste_revision, exhausted FROM extra_batches WHERE id = $1", [row.id]);
+  return extraPayload(client, userId, updated.rows[0]);
 }
 
 export async function crateHistory(userId: string) {

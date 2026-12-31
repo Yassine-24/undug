@@ -87,6 +87,23 @@ struct CrateResponse: Codable {
     var recapSeen: Bool
     var opened: Bool
     var decisions: [CrateDecisionDTO]?
+    var tasteRevision: Int?
+    var currentRevision: Int?
+}
+
+struct ExtraBatchResponse: Codable {
+    var batchId: String
+    var dateKey: String
+    var trackIDs: [String]
+    var currentIndex: Int
+    var decisions: [CrateDecisionDTO]?
+    var tasteRevision: Int?
+    var currentRevision: Int?
+    var exhausted: Bool?
+}
+
+struct ExtraBatchList: Codable {
+    var batches: [ExtraBatchResponse]
 }
 
 struct UsernameAvailability: Codable {
@@ -227,16 +244,50 @@ final class APIClient {
         let _: OKResponse = try await send("/crate/open", method: "POST", body: [:], authed: true)
     }
 
-    func dig(trackID: String, listenSeconds: Double) async throws -> CrateResponse {
-        try await send("/crate/dig", method: "POST", body: ["trackId": trackID, "listenSeconds": listenSeconds], authed: true)
+    func dig(trackID: String, listenSeconds: Double, requestID: String? = nil, batchID: String? = nil, expectedIndex: Int? = nil) async throws -> CrateResponse {
+        try await send("/crate/dig", method: "POST", body: decisionBody(trackID: trackID, listenSeconds: listenSeconds, requestID: requestID, batchID: batchID, expectedIndex: expectedIndex), authed: true)
     }
 
-    func skip(trackID: String, listenSeconds: Double) async throws -> CrateResponse {
-        try await send("/crate/skip", method: "POST", body: ["trackId": trackID, "listenSeconds": listenSeconds], authed: true)
+    func skip(trackID: String, listenSeconds: Double, requestID: String? = nil, batchID: String? = nil, expectedIndex: Int? = nil, unavailable: Bool = false) async throws -> CrateResponse {
+        var body = decisionBody(trackID: trackID, listenSeconds: listenSeconds, requestID: requestID, batchID: batchID, expectedIndex: expectedIndex)
+        if unavailable { body["unavailable"] = true }
+        return try await send("/crate/skip", method: "POST", body: body, authed: true)
     }
 
-    func undo() async throws -> CrateResponse {
-        try await send("/crate/undo", method: "POST", body: [:], authed: true)
+    func digExtra(trackID: String, listenSeconds: Double, requestID: String, batchID: String, expectedIndex: Int) async throws -> ExtraBatchResponse {
+        try await send("/crate/dig", method: "POST", body: decisionBody(trackID: trackID, listenSeconds: listenSeconds, requestID: requestID, batchID: batchID, expectedIndex: expectedIndex), authed: true)
+    }
+
+    func skipExtra(trackID: String, listenSeconds: Double, requestID: String, batchID: String, expectedIndex: Int) async throws -> ExtraBatchResponse {
+        try await send("/crate/skip", method: "POST", body: decisionBody(trackID: trackID, listenSeconds: listenSeconds, requestID: requestID, batchID: batchID, expectedIndex: expectedIndex), authed: true)
+    }
+
+    private func decisionBody(trackID: String, listenSeconds: Double, requestID: String?, batchID: String?, expectedIndex: Int?) -> [String: Any] {
+        var body: [String: Any] = ["trackId": trackID, "listenSeconds": listenSeconds]
+        if let requestID { body["requestId"] = requestID }
+        if let batchID { body["batchId"] = batchID }
+        if let expectedIndex { body["expectedIndex"] = expectedIndex }
+        return body
+    }
+
+    func extras(requestID: String, count: Int = 8) async throws -> ExtraBatchResponse {
+        try await send("/crate/extras", method: "POST", body: ["requestId": requestID, "count": count], authed: true)
+    }
+
+    func extrasToday() async throws -> [ExtraBatchResponse] {
+        let wrap: ExtraBatchList = try await send("/crate/extras", method: "GET", body: nil, authed: true)
+        return wrap.batches
+    }
+
+    func undo(batchID: String? = nil, requestID: String? = nil) async throws -> CrateResponse {
+        var body: [String: Any] = [:]
+        if let batchID { body["batchId"] = batchID }
+        if let requestID { body["requestId"] = requestID }
+        return try await send("/crate/undo", method: "POST", body: body, authed: true)
+    }
+
+    func undoExtra(batchID: String, requestID: String) async throws -> ExtraBatchResponse {
+        try await send("/crate/undo", method: "POST", body: ["batchId": batchID, "requestId": requestID], authed: true)
     }
 
     func crateHistory() async throws -> [CrateHistoryEntry] {
@@ -251,6 +302,10 @@ final class APIClient {
 
     func saveDug(_ trackID: String) async throws {
         let _: OKResponse = try await send("/dug/\(trackID)", method: "POST", body: [:], authed: true)
+    }
+
+    func revisitDug(_ trackID: String, playbackID: String) async throws {
+        let _: OKResponse = try await send("/dug/\(trackID)/revisit", method: "POST", body: ["playbackId": playbackID], authed: true)
     }
 
     func removeDug(_ trackID: String) async throws {

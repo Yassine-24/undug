@@ -337,10 +337,49 @@ struct DailySet: Codable, Equatable {
     var trackIDs: [String]
     var extraTrackIDs: [String] = []
     var currentIndex: Int
+    var extraCurrentIndex: Int = 0
+    var extraBatchID: String?
     var showingExtras: Bool = false
     var recapSeen: Bool
 
-    var activeIDs: [String] { trackIDs }
+    var activeIDs: [String] { showingExtras ? extraTrackIDs : trackIDs }
+    var activeIndex: Int { showingExtras ? extraCurrentIndex : currentIndex }
+
+    enum CodingKeys: String, CodingKey {
+        case dateKey, trackIDs, extraTrackIDs, currentIndex, extraCurrentIndex, extraBatchID, showingExtras, recapSeen
+    }
+
+    init(
+        dateKey: String,
+        trackIDs: [String],
+        extraTrackIDs: [String] = [],
+        currentIndex: Int,
+        extraCurrentIndex: Int = 0,
+        extraBatchID: String? = nil,
+        showingExtras: Bool = false,
+        recapSeen: Bool
+    ) {
+        self.dateKey = dateKey
+        self.trackIDs = trackIDs
+        self.extraTrackIDs = extraTrackIDs
+        self.currentIndex = currentIndex
+        self.extraCurrentIndex = extraCurrentIndex
+        self.extraBatchID = extraBatchID
+        self.showingExtras = showingExtras
+        self.recapSeen = recapSeen
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        dateKey = try container.decode(String.self, forKey: .dateKey)
+        trackIDs = try container.decode([String].self, forKey: .trackIDs)
+        extraTrackIDs = try container.decodeIfPresent([String].self, forKey: .extraTrackIDs) ?? []
+        currentIndex = try container.decode(Int.self, forKey: .currentIndex)
+        extraCurrentIndex = try container.decodeIfPresent(Int.self, forKey: .extraCurrentIndex) ?? 0
+        extraBatchID = try container.decodeIfPresent(String.self, forKey: .extraBatchID)
+        showingExtras = try container.decodeIfPresent(Bool.self, forKey: .showingExtras) ?? false
+        recapSeen = try container.decode(Bool.self, forKey: .recapSeen)
+    }
 }
 
 struct CrateHistoryEntry: Codable, Equatable, Identifiable, Hashable {

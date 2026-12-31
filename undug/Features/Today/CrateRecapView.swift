@@ -31,6 +31,14 @@ struct CrateRecapView: View {
                 Text("New crate drops tomorrow")
                     .font(.subheadline)
                     .foregroundStyle(Palette.ivoryMuted)
+                if model.usesRemoteCatalog {
+                    Button("Keep digging") {
+                        Task { await model.requestExtras() }
+                    }
+                    .font(.headline)
+                    .foregroundStyle(Palette.warmHighlight)
+                    .accessibilityIdentifier("requestExtras")
+                }
             }
             .padding(.horizontal, 22)
             .padding(.top, 16)

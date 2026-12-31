@@ -16,6 +16,8 @@ Do not commit connection strings, `.env` files, or admin passwords.
    - `MEDIA_STORE=postgres`
    - `PUBLIC_BASE_URL` — the public Render URL, for signed media links
    - `CORS_ORIGIN` — comma-separated browser origins, trimmed. Example: `https://undugadmin.netlify.app,https://undug-admin.onrender.com,http://localhost:5173`
+   - `PERSONALIZED_PICKS` — `1` enables the picks-v2 ranker. Set `0` to keep the previous ranker for new draws. Issued crates stay unchanged either way.
+   - `PERSONALIZED_EXTRAS` — `1` allows new extras batches. Set `0` to pause new extras while still serving already issued batches.
 7. After the first deploy, run migrations if the build step did not, then seed demo artists and tracks only if you still want sample data. Run `npm run seed` again whenever you change `undug/Resources/catalog.json`; it uploads the bundled media, updates the matching demo rows, and refreshes only today's crates that have not been opened or acted on. For a one-time live seed, set `UNDUG_SEED_DEMO_ON_START=1` on the API service, deploy, then remove the variable or set it to `0` immediately after the seed completes:
    - `npm run seed`
    - Crates that already started stay intact; new samples can enter the next crate.

@@ -55,7 +55,7 @@ final class AppModel {
     var crateGestureActive = false
     var artistSetupComplete = false
     var artistStatsCache: [String: (follows: Int, tracks: [ArtistTrackStats])] = [:]
-    private var pendingRemoteDecisions: [(trackID: String, dug: Bool, listenSeconds: Double)] = []
+    private var pendingRemoteDecisions: [(trackID: String, dug: Bool, listenSeconds: Double, requestID: String, batchID: String?, expectedIndex: Int, unavailable: Bool)] = []
 
     let store: LocalStore
     let catalogService: MockCatalogService
@@ -154,8 +154,8 @@ final class AppModel {
     var currentTrack: Track? {
         guard let dailySet else { return nil }
         let ids = dailySet.activeIDs
-        guard ids.indices.contains(dailySet.currentIndex) else { return nil }
-        return playableTrack(id: ids[dailySet.currentIndex])
+        guard ids.indices.contains(dailySet.activeIndex) else { return nil }
+        return playableTrack(id: ids[dailySet.activeIndex])
     }
 
     var todayTracks: [Track] {
@@ -174,14 +174,14 @@ final class AppModel {
 
     var recordsLeft: Int {
         guard let dailySet else { return 0 }
-        return max(0, dailySet.activeIDs.count - dailySet.currentIndex)
+        return max(0, dailySet.activeIDs.count - dailySet.activeIndex)
     }
 
     var crateStack: [Track] {
         guard let dailySet else { return [] }
         let ids = dailySet.activeIDs
-        guard dailySet.currentIndex < ids.count else { return [] }
-        return ids[dailySet.currentIndex...].prefix(3).compactMap(playableTrack)
+        guard dailySet.activeIndex < ids.count else { return [] }
+        return ids[dailySet.activeIndex...].prefix(3).compactMap(playableTrack)
     }
 
     var dugThisMonthCount: Int {
@@ -345,11 +345,11 @@ final class AppModel {
         if added {
             dig(track)
         }
-        recordDecision(track: track, dug: true, extras: false)
+        recordDecision(track: track, dug: true, extras: dailySet.showingExtras)
         lastCrateAction = CrateAction(
             trackID: track.id,
-            index: dailySet.currentIndex,
-            showingExtras: false,
+            index: dailySet.activeIndex,
+            showingExtras: dailySet.showingExtras,
             dug: true,
             addedDug: added
         )
@@ -365,11 +365,11 @@ final class AppModel {
     func skipCurrent() {
         guard let track = currentTrack, let dailySet else { return }
         recordSkipIfNeeded()
-        recordDecision(track: track, dug: false, extras: false)
+        recordDecision(track: track, dug: false, extras: dailySet.showingExtras)
         lastCrateAction = CrateAction(
             trackID: track.id,
-            index: dailySet.currentIndex,
-            showingExtras: false,
+            index: dailySet.activeIndex,
+            showingExtras: dailySet.showingExtras,
             dug: false,
             addedDug: false
         )
@@ -384,7 +384,12 @@ final class AppModel {
 
     func undoLastCrateAction() {
         guard let action = lastCrateAction, var dailySet else { return }
-        dailySet.currentIndex = action.index
+        if action.showingExtras {
+            dailySet.extraCurrentIndex = action.index
+            dailySet.showingExtras = true
+        } else {
+            dailySet.currentIndex = action.index
+        }
         dailySet.recapSeen = false
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
@@ -406,7 +411,16 @@ final class AppModel {
     }
 
     private func enqueueRemoteDecision(trackID: String, dug: Bool) {
-        pendingRemoteDecisions.append((trackID, dug, playback.activeSeconds))
+        let extras = dailySet?.showingExtras == true
+        pendingRemoteDecisions.append((
+            trackID,
+            dug,
+            playback.activeSeconds,
+            UUID().uuidString,
+            extras ? dailySet?.extraBatchID : dailySet.flatMap { _ in nil },
+            extras ? (lastCrateAction?.index ?? dailySet?.extraCurrentIndex ?? 0) : (lastCrateAction?.index ?? 0),
+            false
+        ))
         Task { await flushRemoteDecisions() }
     }
 
@@ -417,10 +431,17 @@ final class AppModel {
         while !pendingRemoteDecisions.isEmpty {
             let next = pendingRemoteDecisions.removeFirst()
             do {
-                let crate = next.dug
-                    ? try await APIClient.shared.dig(trackID: next.trackID, listenSeconds: next.listenSeconds)
-                    : try await APIClient.shared.skip(trackID: next.trackID, listenSeconds: next.listenSeconds)
-                applyRemoteCrate(crate, preserveLocalProgress: true)
+                if let batchID = next.batchID {
+                    let extra = next.dug
+                        ? try await APIClient.shared.digExtra(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, batchID: batchID, expectedIndex: next.expectedIndex)
+                        : try await APIClient.shared.skipExtra(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, batchID: batchID, expectedIndex: next.expectedIndex)
+                    applyRemoteExtras(extra, preserveLocalProgress: true)
+                } else {
+                    let crate = next.dug
+                        ? try await APIClient.shared.dig(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, expectedIndex: next.expectedIndex)
+                        : try await APIClient.shared.skip(trackID: next.trackID, listenSeconds: next.listenSeconds, requestID: next.requestID, expectedIndex: next.expectedIndex, unavailable: next.unavailable)
+                    applyRemoteCrate(crate, preserveLocalProgress: true)
+                }
             } catch {
                 lastError = error.localizedDescription
                 pendingRemoteDecisions.insert(next, at: 0)
@@ -432,8 +453,13 @@ final class AppModel {
 
     private func undoRemoteDecision() async {
         do {
-            let crate = try await APIClient.shared.undo()
-            applyRemoteCrate(crate, preserveLocalProgress: false)
+            if dailySet?.showingExtras == true, let batchID = dailySet?.extraBatchID {
+                let extra = try await APIClient.shared.undoExtra(batchID: batchID, requestID: UUID().uuidString)
+                applyRemoteExtras(extra, preserveLocalProgress: false)
+            } else {
+                let crate = try await APIClient.shared.undo()
+                applyRemoteCrate(crate, preserveLocalProgress: false)
+            }
             applyFinishedCratePresentation()
             if let track = currentTrack { play(track) }
         } catch {
@@ -468,18 +494,27 @@ final class AppModel {
     private func advanceCrate() {
         guard var dailySet else { return }
         let ids = dailySet.activeIDs
-        let next = dailySet.currentIndex + 1
+        let next = dailySet.activeIndex + 1
         if next >= ids.count {
             playback.pause()
             showCrateFinish = true
             showRecap = false
             dailySet.recapSeen = true
+            if dailySet.showingExtras {
+                dailySet.extraCurrentIndex = next
+            } else {
+                dailySet.currentIndex = next
+            }
             self.dailySet = dailySet
             store.saveDailySet(dailySet)
             analytics.log(AnalyticsName.recapViewed, properties: ["date": dailySet.dateKey])
             return
         }
-        dailySet.currentIndex = next
+        if dailySet.showingExtras {
+            dailySet.extraCurrentIndex = next
+        } else {
+            dailySet.currentIndex = next
+        }
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
         showRecap = false
@@ -1182,6 +1217,12 @@ final class AppModel {
             store.saveSaved(saved)
             analytics.log(AnalyticsName.savedRevisit, properties: ["trackID": track.id])
         }
+        if laterSession, usesRemoteCatalog {
+            let playbackID = UUID().uuidString
+            Task {
+                try? await APIClient.shared.revisitDug(track.id, playbackID: playbackID)
+            }
+        }
     }
 
     private func recordSkipIfNeeded() {
@@ -1487,14 +1528,24 @@ final class AppModel {
     }
 
     private func skipUnplayableCurrentTrack() {
-        guard !usesRemoteCatalog else { return }
         guard var dailySet else { return }
-        while dailySet.currentIndex < dailySet.trackIDs.count,
-              playableTrack(id: dailySet.trackIDs[dailySet.currentIndex]) == nil {
-            dailySet.currentIndex += 1
+        while dailySet.activeIndex < dailySet.activeIDs.count,
+              playableTrack(id: dailySet.activeIDs[dailySet.activeIndex]) == nil {
+            let trackID = dailySet.activeIDs[dailySet.activeIndex]
+            if dailySet.showingExtras {
+                dailySet.extraCurrentIndex += 1
+            } else {
+                dailySet.currentIndex += 1
+            }
+            if usesRemoteCatalog {
+                pendingRemoteDecisions.append((trackID, false, 0, UUID().uuidString, dailySet.showingExtras ? dailySet.extraBatchID : nil, dailySet.showingExtras ? dailySet.extraCurrentIndex - 1 : dailySet.currentIndex - 1, true))
+            }
         }
         self.dailySet = dailySet
         store.saveDailySet(dailySet)
+        if usesRemoteCatalog, !pendingRemoteDecisions.isEmpty {
+            Task { await flushRemoteDecisions() }
+        }
     }
 
     func signUp(email: String, username: String, password: String, ageConfirmed: Bool, role: String) async {
@@ -1612,6 +1663,9 @@ final class AppModel {
 
     var crateIsFinished: Bool {
         guard let dailySet, !dailySet.trackIDs.isEmpty else { return false }
+        if dailySet.showingExtras {
+            return dailySet.extraCurrentIndex >= dailySet.extraTrackIDs.count
+        }
         return dailySet.currentIndex >= dailySet.trackIDs.count
     }
 
@@ -1732,11 +1786,49 @@ final class AppModel {
         do {
             let crate = try await APIClient.shared.crateToday()
             applyRemoteCrate(crate)
+            if let extras = try? await APIClient.shared.extrasToday(), let latest = extras.last {
+                applyRemoteExtras(latest, preserveLocalProgress: dailySet?.showingExtras == true)
+            }
             showCrateOpen = !crate.opened && !crate.trackIDs.isEmpty && crate.currentIndex == 0
             applyFinishedCratePresentation()
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    func requestExtras() async {
+        guard usesRemoteCatalog else { return }
+        while !pendingRemoteDecisions.isEmpty || crateSyncing {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        do {
+            let batch = try await APIClient.shared.extras(requestID: UUID().uuidString, count: 8)
+            applyRemoteExtras(batch, preserveLocalProgress: false)
+            showRecap = false
+            showCrateFinish = false
+            if let track = currentTrack { play(track) }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func applyRemoteExtras(_ batch: ExtraBatchResponse, preserveLocalProgress: Bool) {
+        guard var dailySet else { return }
+        if preserveLocalProgress, dailySet.extraBatchID == batch.batchId, dailySet.extraCurrentIndex > batch.currentIndex {
+            return
+        }
+        dailySet.extraTrackIDs = batch.trackIDs
+        dailySet.extraBatchID = batch.batchId
+        dailySet.extraCurrentIndex = min(batch.currentIndex, batch.trackIDs.count)
+        dailySet.showingExtras = !batch.trackIDs.isEmpty
+        dailySet.recapSeen = dailySet.extraCurrentIndex >= batch.trackIDs.count
+        self.dailySet = dailySet
+        store.saveDailySet(dailySet)
+        crateDecisions.removeAll { $0.extras }
+        crateDecisions.append(contentsOf: (batch.decisions ?? []).map {
+            CrateDecision(trackID: $0.trackID, dug: $0.action == "dig", listenSeconds: $0.listenSeconds, extras: true)
+        })
+        persistDecisions()
     }
 
     private func applyRemoteCrate(_ crate: CrateResponse, preserveLocalProgress: Bool = false) {
@@ -1746,9 +1838,11 @@ final class AppModel {
         let set = DailySet(
             dateKey: crate.dateKey,
             trackIDs: crate.trackIDs,
-            extraTrackIDs: [],
+            extraTrackIDs: dailySet?.dateKey == crate.dateKey ? (dailySet?.extraTrackIDs ?? []) : [],
             currentIndex: min(crate.currentIndex, crate.trackIDs.count),
-            showingExtras: false,
+            extraCurrentIndex: dailySet?.dateKey == crate.dateKey ? (dailySet?.extraCurrentIndex ?? 0) : 0,
+            extraBatchID: dailySet?.dateKey == crate.dateKey ? dailySet?.extraBatchID : nil,
+            showingExtras: dailySet?.dateKey == crate.dateKey ? (dailySet?.showingExtras ?? false) : false,
             recapSeen: crate.recapSeen
         )
         dailySet = set

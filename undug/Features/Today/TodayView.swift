@@ -623,6 +623,14 @@ struct TodayView: View {
             .font(.headline)
             .foregroundStyle(Palette.warmHighlight)
             .accessibilityIdentifier("openCrateRecap")
+            if model.usesRemoteCatalog {
+                Button("Keep digging") {
+                    Task { await model.requestExtras() }
+                }
+                .font(.headline)
+                .foregroundStyle(Palette.ivory)
+                .accessibilityIdentifier("requestExtras")
+            }
         }
         .padding(28)
         .accessibilityIdentifier("crateDone")

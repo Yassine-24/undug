@@ -24,9 +24,13 @@ import {
   ensureCrate,
   openCrate,
   recordAction,
+  recordRevisit,
   rememberTimeZone,
+  createExtras,
+  listExtras,
   undoAction,
 } from "./crate.js";
+import { bumpTasteRevision } from "./picks.js";
 
 const app = Fastify({ logger: process.env.UNDUG_NO_LISTEN !== "1", bodyLimit: 25 * 1024 * 1024 });
 const media = createMediaStore();
@@ -209,6 +213,14 @@ app.put("/profile", async (request, reply) => {
       body.artistView ?? null,
     ],
   );
+  if (body.favoriteGenres || body.favoriteArtistIds || body.personalization !== undefined) {
+    const client = await pool.connect();
+    try {
+      await bumpTasteRevision(client, user.id);
+    } finally {
+      client.release();
+    }
+  }
   return { profile: await loadProfile(user.id), user: publicUser({ ...user, username: body.username?.trim() || user.username }) };
 });
 
@@ -248,10 +260,17 @@ app.post("/crate/open", async (request, reply) => {
 app.post("/crate/dig", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const body = request.body as { trackId?: string; listenSeconds?: number };
+  const body = request.body as { trackId?: string; listenSeconds?: number; requestId?: string; batchId?: string; expectedIndex?: number };
   if (!body.trackId) return reply.code(400).send({ error: "trackId required" });
+  if (body.listenSeconds != null && (!Number.isFinite(body.listenSeconds) || body.listenSeconds < 0)) {
+    return reply.code(400).send({ error: "listenSeconds must be a finite non-negative number" });
+  }
   try {
-    return await recordAction(user.id, await zoneFor(user.id, request), body.trackId, "dig", body.listenSeconds ?? 0);
+    return await recordAction(user.id, await zoneFor(user.id, request), body.trackId, "dig", body.listenSeconds ?? 0, {
+      requestId: body.requestId,
+      batchId: body.batchId,
+      expectedIndex: body.expectedIndex,
+    });
   } catch (error) {
     return sendCrateError(reply, error);
   }
@@ -260,10 +279,18 @@ app.post("/crate/dig", async (request, reply) => {
 app.post("/crate/skip", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  const body = request.body as { trackId?: string; listenSeconds?: number };
+  const body = request.body as { trackId?: string; listenSeconds?: number; requestId?: string; batchId?: string; expectedIndex?: number; unavailable?: boolean };
   if (!body.trackId) return reply.code(400).send({ error: "trackId required" });
+  if (body.listenSeconds != null && (!Number.isFinite(body.listenSeconds) || body.listenSeconds < 0)) {
+    return reply.code(400).send({ error: "listenSeconds must be a finite non-negative number" });
+  }
   try {
-    return await recordAction(user.id, await zoneFor(user.id, request), body.trackId, "skip", body.listenSeconds ?? 0);
+    return await recordAction(user.id, await zoneFor(user.id, request), body.trackId, "skip", body.listenSeconds ?? 0, {
+      requestId: body.requestId,
+      batchId: body.batchId,
+      expectedIndex: body.expectedIndex,
+      unavailable: body.unavailable,
+    });
   } catch (error) {
     return sendCrateError(reply, error);
   }
@@ -273,7 +300,12 @@ app.post("/crate/undo", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
   try {
-    return await undoAction(user.id, await zoneFor(user.id, request));
+    const body = (request.body ?? {}) as { requestId?: string; batchId?: string; decisionId?: string };
+    return await undoAction(user.id, await zoneFor(user.id, request), {
+      requestId: body.requestId,
+      batchId: body.batchId,
+      decisionId: body.decisionId,
+    });
   } catch (error) {
     return sendCrateError(reply, error);
   }
@@ -283,6 +315,27 @@ app.get("/crate/history", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
   return { history: await crateHistory(user.id) };
+});
+
+app.post("/crate/extras", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  if (process.env.PERSONALIZED_EXTRAS === "0") return reply.code(503).send({ error: "Extras are paused" });
+  const body = request.body as { requestId?: string; count?: number };
+  if (!body.requestId) return reply.code(400).send({ error: "requestId required" });
+  const count = body.count ?? 8;
+  if (!Number.isInteger(count) || count < 1 || count > 8) return reply.code(400).send({ error: "count must be from 1 to 8" });
+  try {
+    return await createExtras(user.id, await zoneFor(user.id, request), body.requestId, count);
+  } catch (error) {
+    return sendCrateError(reply, error);
+  }
+});
+
+app.get("/crate/extras", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  return { batches: await listExtras(user.id, await zoneFor(user.id, request)) };
 });
 
 app.post("/dug/:trackId", async (request, reply) => {
@@ -324,11 +377,13 @@ app.post("/dug/:trackId/revisit", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
   const trackId = (request.params as { trackId: string }).trackId;
-  await query(
-    "UPDATE saved_records SET last_revisited_at = now() WHERE user_id = $1 AND track_id = $2",
-    [user.id, trackId],
-  );
-  return { ok: true };
+  const playbackId = (request.body as { playbackId?: string } | undefined)?.playbackId;
+  try {
+    await recordRevisit(user.id, await zoneFor(user.id, request), trackId, playbackId);
+    return { ok: true };
+  } catch (error) {
+    return sendCrateError(reply, error);
+  }
 });
 
 app.get("/follows", async (request, reply) => {
@@ -342,20 +397,36 @@ app.post("/follows/:artistId", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
   const artistId = (request.params as { artistId: string }).artistId;
-  await query(
-    "INSERT INTO follows (user_id, artist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+  const inserted = await query(
+    "INSERT INTO follows (user_id, artist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING artist_id",
     [user.id, artistId],
   );
+  if (inserted.rowCount) {
+    const client = await pool.connect();
+    try {
+      await bumpTasteRevision(client, user.id);
+    } finally {
+      client.release();
+    }
+  }
   return { ok: true };
 });
 
 app.delete("/follows/:artistId", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
-  await query("DELETE FROM follows WHERE user_id = $1 AND artist_id = $2", [
+  const deleted = await query("DELETE FROM follows WHERE user_id = $1 AND artist_id = $2 RETURNING artist_id", [
     user.id,
     (request.params as { artistId: string }).artistId,
   ]);
+  if (deleted.rowCount) {
+    const client = await pool.connect();
+    try {
+      await bumpTasteRevision(client, user.id);
+    } finally {
+      client.release();
+    }
+  }
   return { ok: true };
 });
 
