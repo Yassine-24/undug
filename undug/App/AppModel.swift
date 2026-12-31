@@ -762,18 +762,16 @@ final class AppModel {
         analytics.log(AnalyticsName.submissionCreated, properties: ["id": submission.id])
     }
 
-    func withdrawSubmission(_ submission: Submission) {
+    func withdrawSubmission(_ submission: Submission) async throws {
         if usesRemoteCatalog {
-            Task {
-                try? await APIClient.shared.withdrawSubmission(submission.id)
-                await refreshArtistWorkspace()
-                await refreshRemoteCatalog()
-            }
+            try await APIClient.shared.withdrawSubmission(submission.id)
+            await refreshArtistWorkspace()
+            await refreshRemoteCatalog()
             return
         }
         var copy = submission
         copy.status = .withdrawn
-        try? catalogService.updateSubmission(copy)
+        try catalogService.updateSubmission(copy)
         submissions = catalogService.submissions()
         catalog = (try? catalogService.loadCatalog()) ?? catalog
         skipUnplayableCurrentTrack()

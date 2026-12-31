@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 struct ArtistStudioView: View {
     @Environment(AppModel.self) private var model
     @State private var showPostFlow = ProcessInfo.processInfo.arguments.contains("-undugPostSongFlow")
+    @State private var submissionToWithdraw: Submission?
+    @State private var withdrawingSubmissionID: String?
+    @State private var withdrawalError: String?
 
     private var artistID: String { model.profile.artistIdentityID ?? "vela-room" }
     private var artist: Artist? { model.artistsByID[artistID] }
@@ -62,6 +65,32 @@ struct ArtistStudioView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .sheet(isPresented: $showPostFlow) {
             PostSongFlow()
+        }
+        .alert("Withdraw song?", isPresented: Binding(
+            get: { submissionToWithdraw != nil },
+            set: { if !$0 { submissionToWithdraw = nil } }
+        )) {
+            Button("Cancel", role: .cancel) { submissionToWithdraw = nil }
+            Button("Withdraw", role: .destructive) {
+                guard let submission = submissionToWithdraw else { return }
+                submissionToWithdraw = nil
+                withdrawalError = nil
+                withdrawingSubmissionID = submission.id
+                Task {
+                    do {
+                        try await model.withdrawSubmission(submission)
+                    } catch {
+                        withdrawalError = error.localizedDescription
+                    }
+                    withdrawingSubmissionID = nil
+                }
+            }
+        } message: {
+            if let submissionToWithdraw {
+                Text("Withdraw “\(submissionToWithdraw.title)” and remove its audio from Undug? You’ll need to post it again to submit it later.")
+            } else {
+                Text("This removes the song and its audio from Undug.")
+            }
         }
         .task { await model.refreshArtistWorkspace() }
     }
@@ -180,6 +209,12 @@ struct ArtistStudioView: View {
                     .foregroundStyle(Palette.sand)
                     .padding(.vertical, 8)
             }
+            if let withdrawalError {
+                Text("Couldn’t withdraw the song: \(withdrawalError)")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.sand)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(mySubmissions) { submission in
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(alignment: .top, spacing: 10) {
@@ -196,9 +231,12 @@ struct ArtistStudioView: View {
                         }
                         Spacer()
                         if submission.status == .pending || submission.status == .approved {
-                            Button("Withdraw") { model.withdrawSubmission(submission) }
+                            Button(withdrawingSubmissionID == submission.id ? "Removing…" : "Withdraw") {
+                                submissionToWithdraw = submission
+                            }
                                 .font(.footnote.weight(.semibold))
                                 .frame(minHeight: 44)
+                                .disabled(withdrawingSubmissionID == submission.id)
                         }
                     }
                     if submission.status == .pending {

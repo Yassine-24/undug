@@ -60,12 +60,16 @@ final class MockCatalogService: CatalogServing {
     }
 
     func updateSubmission(_ submission: Submission) throws {
+        if submission.status == .withdrawn {
+            var items = store.loadSubmissions()
+            items.removeAll { $0.id == submission.id }
+            store.saveSubmissions(items)
+            withdrawPublished(submission)
+            return
+        }
         try submit(submission)
         if submission.status == .approved {
             publish(submission)
-        }
-        if submission.status == .withdrawn {
-            withdrawPublished(submission)
         }
     }
 
@@ -191,11 +195,23 @@ final class MockCatalogService: CatalogServing {
 
     private func withdrawPublished(_ submission: Submission) {
         var tracks = store.loadPublishedTracks()
-        if let index = tracks.firstIndex(where: { $0.id == submission.id }) {
-            tracks[index].status = .withdrawn
-            store.savePublishedTracks(tracks)
+        tracks.removeAll { $0.id == submission.id }
+        store.savePublishedTracks(tracks)
+
+        var hidden = store.loadHiddenTrackIDs()
+        hidden.remove(submission.id)
+        store.saveHiddenTrackIDs(hidden)
+
+        let retainedFiles = Set(
+            store.loadSubmissions().flatMap { [$0.clipFileName, $0.artworkFileName] }
+                + tracks.flatMap { [$0.clip, $0.coverArt ?? ""] }
+        )
+        for name in [submission.clipFileName, submission.artworkFileName]
+        where !name.isEmpty && !retainedFiles.contains(name) {
+            let file = MediaLibrary.documentsDirectory().appendingPathComponent((name as NSString).lastPathComponent)
+            try? FileManager.default.removeItem(at: file)
         }
-        takedown(trackID: submission.id)
+        applyLocalOverrides()
     }
 
     func addReleaseLink(trackID: String, url: String) {

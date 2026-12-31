@@ -580,12 +580,10 @@ app.post("/submissions/:id/withdraw", async (request, reply) => {
   const user = await requireUser(request, reply);
   if (!user) return;
   const id = (request.params as { id: string }).id;
-  const found = await query<{ artist_user_id: string }>("SELECT artist_user_id FROM submissions WHERE id = $1", [id]);
-  if (!found.rows[0] || (found.rows[0].artist_user_id !== user.id && user.role !== "admin")) {
+  const deleted = await deleteSubmissionData(id, user.id, user.role === "admin");
+  if (!deleted) {
     return reply.code(404).send({ error: "Submission not found" });
   }
-  await query("UPDATE submissions SET status = 'withdrawn' WHERE id = $1", [id]);
-  await query("UPDATE tracks SET status = 'withdrawn' WHERE id = $1", [id]);
   return { ok: true };
 });
 
@@ -773,35 +771,48 @@ app.post("/admin/submissions/:id/approve", async (request, reply) => {
   const user = await requireRole(request, reply, ["admin", "reviewer"]);
   if (!user) return;
   const id = (request.params as { id: string }).id;
-  const found = await query("SELECT * FROM submissions WHERE id = $1", [id]);
-  const row = found.rows[0];
-  if (!row) return reply.code(404).send({ error: "Not found" });
-  await query("UPDATE submissions SET status = 'approved', reviewer_note = $2 WHERE id = $1", [
-    id,
-    (request.body as { note?: string }).note ?? null,
-  ]);
-  await query(
-    `INSERT INTO tracks (
-      id, artist_id, title, primary_genre, secondary_genre, descriptors, explicit, unreleased,
-      planned_release_date, clip_key, duration_seconds, status, territories, cover_key, excerpt_start_seconds, demo
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,30,'approved','{US,CA,GB,AU}',$11,$12,false)
-    ON CONFLICT (id) DO UPDATE SET status = 'approved', title = EXCLUDED.title`,
-    [
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query("SELECT * FROM submissions WHERE id = $1 FOR UPDATE", [id]);
+    const row = found.rows[0];
+    if (!row) {
+      await client.query("ROLLBACK");
+      return reply.code(404).send({ error: "Not found" });
+    }
+    await client.query("UPDATE submissions SET status = 'approved', reviewer_note = $2 WHERE id = $1", [
       id,
-      row.artist_id,
-      row.title,
-      row.primary_genre,
-      row.secondary_genre,
-      row.descriptors,
-      row.explicit,
-      row.unreleased,
-      row.planned_release_date,
-      row.clip_key,
-      row.cover_key,
-      row.excerpt_start_seconds,
-    ],
-  );
-  return { ok: true };
+      (request.body as { note?: string }).note ?? null,
+    ]);
+    await client.query(
+      `INSERT INTO tracks (
+        id, artist_id, title, primary_genre, secondary_genre, descriptors, explicit, unreleased,
+        planned_release_date, clip_key, duration_seconds, status, territories, cover_key, excerpt_start_seconds, demo
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,30,'approved','{US,CA,GB,AU}',$11,$12,false)
+      ON CONFLICT (id) DO UPDATE SET status = 'approved', title = EXCLUDED.title`,
+      [
+        id,
+        row.artist_id,
+        row.title,
+        row.primary_genre,
+        row.secondary_genre,
+        row.descriptors,
+        row.explicit,
+        row.unreleased,
+        row.planned_release_date,
+        row.clip_key,
+        row.cover_key,
+        row.excerpt_start_seconds,
+      ],
+    );
+    await client.query("COMMIT");
+    return { ok: true };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 app.post("/admin/submissions/:id/reject", async (request, reply) => {
@@ -899,6 +910,96 @@ async function createArtistForUser(userId: string, username: string) {
   return artistId;
 }
 
+async function deleteSubmissionData(submissionId: string, actingUserId: string, isAdmin: boolean): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{
+      artist_user_id: string;
+      clip_key: string;
+      cover_key: string | null;
+    }>("SELECT artist_user_id, clip_key, cover_key FROM submissions WHERE id = $1 FOR UPDATE", [submissionId]);
+    const submission = result.rows[0];
+    if (!submission || (submission.artist_user_id !== actingUserId && !isAdmin)) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+
+    await deleteTrackRecords(client, [submissionId]);
+    await client.query("DELETE FROM submissions WHERE id = $1", [submissionId]);
+    await deleteUnreferencedMedia(client, [submission.clip_key, submission.cover_key]);
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function deleteTrackRecords(client: import("pg").PoolClient, trackIDs: string[]) {
+  const ids = [...new Set(trackIDs)];
+  if (!ids.length) return;
+
+  await client.query("DELETE FROM heard_tracks WHERE track_id = ANY($1::text[])", [ids]);
+  await client.query("DELETE FROM crate_events WHERE track_id = ANY($1::text[])", [ids]);
+  await client.query(
+    `WITH cleaned AS (
+       SELECT crate.user_id, crate.day,
+              ARRAY(
+                SELECT item.track_id
+                FROM unnest(crate.track_ids) WITH ORDINALITY AS item(track_id, position)
+                WHERE NOT (item.track_id = ANY($1::text[]))
+                ORDER BY item.position
+              ) AS track_ids,
+              GREATEST(0, crate.current_index - (
+                SELECT count(*)::integer
+                FROM unnest(crate.track_ids) WITH ORDINALITY AS item(track_id, position)
+                WHERE item.track_id = ANY($1::text[])
+                  AND item.position <= crate.current_index
+              )) AS current_index
+       FROM daily_crates AS crate
+       WHERE crate.track_ids && $1::text[]
+     )
+     UPDATE daily_crates AS crate
+     SET track_ids = cleaned.track_ids,
+         current_index = LEAST(cleaned.current_index, cardinality(cleaned.track_ids))
+     FROM cleaned
+     WHERE crate.user_id = cleaned.user_id AND crate.day = cleaned.day`,
+    [ids],
+  );
+  await client.query(
+    `UPDATE crate_history AS history
+     SET track_ids = ARRAY(
+       SELECT item.track_id
+       FROM unnest(history.track_ids) WITH ORDINALITY AS item(track_id, position)
+       WHERE NOT (item.track_id = ANY($1::text[]))
+       ORDER BY item.position
+     )
+     WHERE history.track_ids && $1::text[]`,
+    [ids],
+  );
+  await client.query("DELETE FROM tracks WHERE id = ANY($1::text[])", [ids]);
+}
+
+async function deleteUnreferencedMedia(client: import("pg").PoolClient, mediaKeys: Array<string | null>) {
+  const keys = [...new Set(mediaKeys.filter((key): key is string => Boolean(key)))];
+  if (!keys.length) return;
+  await client.query(
+    `DELETE FROM media_objects AS media
+     WHERE media.key = ANY($1::text[])
+       AND NOT EXISTS (SELECT 1 FROM tracks WHERE clip_key = media.key OR cover_key = media.key)
+       AND NOT EXISTS (
+         SELECT 1 FROM submissions
+         WHERE clip_key = media.key OR cover_key = media.key OR profile_photo_key = media.key
+       )
+       AND NOT EXISTS (SELECT 1 FROM artists WHERE artwork_key = media.key)
+       AND NOT EXISTS (SELECT 1 FROM profiles WHERE photo_key = media.key)`,
+    [keys],
+  );
+}
+
 async function deleteAccountData(
   userId: string,
   actingAdminId?: string,
@@ -936,11 +1037,11 @@ async function deleteAccountData(
       [userId],
     );
     const tracks = artistIDs.length
-      ? await client.query<{ clip_key: string; cover_key: string | null }>(
-          "SELECT clip_key, cover_key FROM tracks WHERE artist_id = ANY($1::text[])",
+      ? await client.query<{ id: string; clip_key: string; cover_key: string | null }>(
+          "SELECT id, clip_key, cover_key FROM tracks WHERE artist_id = ANY($1::text[])",
           [artistIDs],
         )
-      : { rows: [] as { clip_key: string; cover_key: string | null }[] };
+      : { rows: [] as { id: string; clip_key: string; cover_key: string | null }[] };
     const profile = await client.query<{ photo_key: string | null }>("SELECT photo_key FROM profiles WHERE user_id = $1", [userId]);
     const keys = new Set<string>();
     for (const row of artists.rows) if (row.artwork_key) keys.add(row.artwork_key);
@@ -954,14 +1055,13 @@ async function deleteAccountData(
       if (row.cover_key) keys.add(row.cover_key);
     }
     if (profile.rows[0]?.photo_key) keys.add(profile.rows[0].photo_key);
-    if (keys.size) {
-      await client.query("DELETE FROM media_objects WHERE key = ANY($1::text[])", [Array.from(keys)]);
-    }
+    await deleteTrackRecords(client, tracks.rows.map((row) => row.id));
+    await client.query("DELETE FROM submissions WHERE artist_user_id = $1", [userId]);
     if (artistIDs.length) {
-      await client.query("DELETE FROM tracks WHERE artist_id = ANY($1::text[])", [artistIDs]);
       await client.query("DELETE FROM artists WHERE id = ANY($1::text[])", [artistIDs]);
     }
     await client.query("DELETE FROM users WHERE id = $1", [userId]);
+    await deleteUnreferencedMedia(client, Array.from(keys));
     await client.query("COMMIT");
     return null;
   } catch (error) {
