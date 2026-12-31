@@ -1,11 +1,12 @@
 import PhotosUI
+import AVFoundation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
 struct ArtistStudioView: View {
     @Environment(AppModel.self) private var model
-    @State private var showPostFlow = false
+    @State private var showPostFlow = ProcessInfo.processInfo.arguments.contains("-undugPostSongFlow")
 
     private var artistID: String { model.profile.artistIdentityID ?? "vela-room" }
     private var artist: Artist? { model.artistsByID[artistID] }
@@ -57,7 +58,8 @@ struct ArtistStudioView: View {
         }
         .background { UndugBackground() }
         .navigationTitle("Studio")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .sheet(isPresented: $showPostFlow) {
             PostSongFlow()
         }
@@ -421,15 +423,30 @@ struct PostSongFlow: View {
                 HStack {
                     if step > 0 && !posted {
                         Button("Back") { step -= 1 }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.sand)
+                            .frame(minWidth: 64, minHeight: 48)
                     }
                     Spacer()
                     if posted {
                         Button("Done") { resetFlow() }
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Palette.charcoal)
+                            .padding(.horizontal, 22)
+                            .frame(minHeight: 48)
+                            .background(Palette.warmHighlight, in: Capsule())
                     } else {
                         Button(step == 4 ? (posting ? "Posting…" : "Post") : "Continue") {
                             Task { await advance() }
                         }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Palette.charcoal)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 48)
+                        .background(Palette.warmHighlight, in: Capsule())
                         .disabled(!canContinue || posting)
+                        .opacity(!canContinue || posting ? 0.52 : 1)
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("postFlowContinue")
                     }
                 }
@@ -438,6 +455,7 @@ struct PostSongFlow: View {
             .background { UndugBackground() }
             .navigationTitle("Post a song")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 if !embedded {
                     ToolbarItem(placement: .cancellationAction) {
@@ -477,26 +495,30 @@ struct PostSongFlow: View {
     }
 
     private var stepHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(stepTitle)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Palette.ivory)
-                Spacer()
-                Text("\(step + 1) OF 5")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .tracking(1)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("STEP \(step + 1)")
+                    .font(.caption.weight(.bold))
+                    .tracking(1.1)
                     .foregroundStyle(Palette.sand)
+                Spacer()
+                Text("\(step + 1) / 5")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(Palette.ivoryMuted)
                     .accessibilityLabel("Step \(step + 1) of 5")
             }
+            Text(stepTitle)
+                .font(.title2.weight(.bold))
+                .foregroundStyle(Palette.ivory)
             HStack(spacing: 6) {
                 ForEach(0..<5, id: \.self) { index in
                     Capsule()
-                        .fill(index <= step ? Palette.chartreuse : Palette.moss.opacity(0.7))
-                        .frame(height: 4)
+                        .fill(index < step ? Palette.chartreuse : (index == step ? Palette.warmHighlight : Palette.moss.opacity(0.72)))
+                        .frame(height: 5)
                 }
             }
             .accessibilityHidden(true)
+            .padding(.top, 2)
         }
     }
 
@@ -529,8 +551,11 @@ struct PostSongFlow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("chooseSongFile")
+            if let sourceSongURL {
+                audioFilePreview(sourceSongURL)
+            }
         case 1:
-            if croppedClipURL != nil {
+            if let croppedClipURL {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 12) {
                         Image(systemName: "waveform")
@@ -552,6 +577,8 @@ struct PostSongFlow: View {
                             .font(.caption.weight(.bold).monospacedDigit())
                             .foregroundStyle(Palette.sand)
                     }
+                    AudioWaveformThumbnail(url: croppedClipURL)
+                        .frame(height: 34)
                     HStack(spacing: 10) {
                         Button {
                             previewPlayback()
@@ -575,17 +602,70 @@ struct PostSongFlow: View {
                     }
                 }
                 .padding(16)
-                .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.32)
+                .background(Palette.charcoalSoft.opacity(0.76), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             } else {
                 Text("Crop a 30-second window after you pick a song.")
                     .foregroundStyle(Palette.ivoryMuted)
                 Button("Crop clip") { showFilePicker = true }
             }
         case 2:
-            Text("Optional. If you skip this, the sleeve uses your profile photo.")
-                .foregroundStyle(Palette.ivoryMuted)
-            PhotosPicker(selection: $coverItem, matching: .images) {
-                Text(coverData == nil ? "Choose cover" : "Replace cover")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Add artwork for your sleeve. If you skip this, we’ll use your artist photo.")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.ivoryMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if let coverData, let image = UIImage(data: coverData) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ZStack {
+                            Palette.charcoalSoft
+                            VStack(spacing: 9) {
+                                Image(systemName: "square.stack")
+                                    .font(.system(size: 30, weight: .light))
+                                    .foregroundStyle(Palette.sand)
+                                Text("Your cover preview")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Palette.ivoryMuted)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 224)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                if !coverName.isEmpty {
+                    Text(coverName)
+                        .font(.caption)
+                        .foregroundStyle(Palette.ivoryMuted)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 10) {
+                    PhotosPicker(selection: $coverItem, matching: .images) {
+                        Label(coverData == nil ? "Choose cover" : "Replace cover", systemImage: "photo")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.charcoal)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Palette.warmHighlight, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    if coverData != nil {
+                        Button {
+                            coverData = nil
+                            coverName = ""
+                            coverItem = nil
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Palette.sand)
+                                .frame(width: 48, height: 48)
+                                .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove cover")
+                    }
+                }
             }
         case 3:
             VStack(alignment: .leading, spacing: 14) {
@@ -652,6 +732,40 @@ struct PostSongFlow: View {
 
     private var artistName: String {
         model.artistsByID[model.profile.artistIdentityID ?? ""]?.name ?? model.currentUser?.username ?? "Artist"
+    }
+
+    private func audioFilePreview(_ url: URL) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "waveform")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Palette.chartreuse)
+                .frame(width: 46, height: 46)
+                .background(Palette.moss.opacity(0.42), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Selected audio")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.sand)
+                Text(url.lastPathComponent)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ivory)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("\(url.pathExtension.uppercased()) · \(audioFileSize(url))")
+                    .font(.caption)
+                    .foregroundStyle(Palette.ivoryMuted)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(Palette.chartreuse)
+        }
+        .padding(14)
+        .background(Palette.charcoalSoft.opacity(0.76), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func audioFileSize(_ url: URL) -> String {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber else { return "Audio file" }
+        return ByteCountFormatter.string(fromByteCount: size.int64Value, countStyle: .file)
     }
 
     private var previewGenre: String {
@@ -780,5 +894,76 @@ struct PostSongFlow: View {
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+private struct AudioWaveformThumbnail: View {
+    var url: URL
+    @State private var samples = Array(repeating: CGFloat(0.18), count: 48)
+
+    var body: some View {
+        GeometryReader { geometry in
+            Canvas { context, size in
+                let slotWidth = size.width / CGFloat(max(samples.count, 1))
+                for index in samples.indices {
+                    let height = max(4, samples[index] * size.height)
+                    let rect = CGRect(
+                        x: CGFloat(index) * slotWidth + slotWidth * 0.22,
+                        y: (size.height - height) / 2,
+                        width: max(1.5, slotWidth * 0.56),
+                        height: height
+                    )
+                    let color = index % 8 == 0 ? Palette.chartreuse : Palette.sage.opacity(0.84)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(color))
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .task(id: url) { samples = await loadSamples() }
+        .accessibilityHidden(true)
+    }
+
+    private func loadSamples() async -> [CGFloat] {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+              let reader = try? AVAssetReader(asset: asset) else { return samples }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsFloatKey: false
+        ])
+        guard reader.canAdd(output) else { return samples }
+        reader.add(output)
+        reader.startReading()
+        var peaks: [CGFloat] = []
+        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
+            let length = CMBlockBufferGetDataLength(block)
+            let count = length / MemoryLayout<Int16>.size
+            guard count > 0 else { continue }
+            var data = Data(count: length)
+            let copyStatus = data.withUnsafeMutableBytes { bytes in
+                guard let base = bytes.baseAddress else { return OSStatus(-1) }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base)
+            }
+            guard copyStatus == noErr else { continue }
+            data.withUnsafeBytes { bytes in
+                let pcm = bytes.bindMemory(to: Int16.self)
+                let stride = max(1, count / 16)
+                for start in Swift.stride(from: 0, to: count, by: stride) {
+                    var peak: Int32 = 0
+                    for index in start..<min(count, start + stride) {
+                        peak = max(peak, abs(Int32(pcm[index])))
+                    }
+                    peaks.append(CGFloat(peak) / CGFloat(Int16.max))
+                }
+            }
+        }
+        guard !peaks.isEmpty else { return samples }
+        let bucket = max(1, peaks.count / samples.count)
+        let compressed = stride(from: 0, to: peaks.count, by: bucket).prefix(samples.count).map { start in
+            max(0.14, peaks[start..<min(peaks.count, start + bucket)].max() ?? 0.14)
+        }
+        return compressed.count == samples.count ? compressed : samples
     }
 }

@@ -15,7 +15,6 @@ struct ClipCropView: View {
     @State private var playing = false
     @State private var message: String?
     @State private var exporting = false
-    @State private var zoom: CGFloat = 1
     @State private var lastSnapSecond: Int = -1
     @State private var previewTimer: Timer?
 
@@ -24,15 +23,27 @@ struct ClipCropView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Drag the 30-second window. Only this clip uploads.")
-                    .foregroundStyle(Palette.ivoryMuted)
-                waveform
-                    .frame(height: 132)
-                    .accessibilityIdentifier("cropWaveform")
-                if zoom > 1.01 {
-                    magnifiedStrip
-                        .frame(height: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Set your starting point")
+                        .font(.headline)
+                        .foregroundStyle(Palette.ivory)
+                    Text("Tap the waveform or use the controls. Only the highlighted 30 seconds uploads.")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.ivoryMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                if duration < clipLength {
+                    Label(message ?? "This song is shorter than 30 seconds.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Palette.sand)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(13)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                waveform
+                    .frame(height: 148)
+                    .accessibilityIdentifier("cropWaveform")
                 HStack {
                     Text(stamp(windowStart))
                     Spacer()
@@ -41,31 +52,57 @@ struct ClipCropView: View {
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(Palette.ivory)
 
-                HStack(spacing: 12) {
-                    Button("-1s") { nudge(-1) }
-                    Button("-0.1s") { nudge(-0.1) }
-                    Spacer()
-                    Button(playing ? "Pause" : "Play") { togglePreview() }
-                    Spacer()
-                    Button("+0.1s") { nudge(0.1) }
-                    Button("+1s") { nudge(1) }
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.warmHighlight)
+                if duration >= clipLength {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("Clip start")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Palette.ivory)
+                            Spacer()
+                            Text(stamp(windowStart))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Palette.sand)
+                        }
+                        Slider(
+                            value: Binding(get: { windowStart }, set: { setStart($0) }),
+                            in: 0...max(1, duration - clipLength),
+                            step: 1
+                        )
+                        .tint(Palette.chartreuse)
+                        .disabled(duration <= clipLength)
+                        .accessibilityLabel("Clip start")
+                        .accessibilityValue(stamp(windowStart))
+                    }
 
-                HStack {
-                    Text("Zoom")
-                        .foregroundStyle(Palette.ivoryMuted)
-                    Slider(value: $zoom, in: 1...4)
+                    HStack(spacing: 8) {
+                        nudgeButton("−5", accessibilityLabel: "Back five seconds", delta: -5)
+                        nudgeButton("−1", accessibilityLabel: "Back one second", delta: -1)
+                        Button(action: togglePreview) {
+                            Image(systemName: playing ? "pause.fill" : "play.fill")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(Palette.charcoal)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(Palette.warmHighlight, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(playing ? "Pause clip preview" : "Play clip preview")
+                        nudgeButton("+1", accessibilityLabel: "Forward one second", delta: 1)
+                        nudgeButton("+5", accessibilityLabel: "Forward five seconds", delta: 5)
+                    }
+
+                    Button(exporting ? "Saving…" : "Use this 30 seconds") {
+                        Task { await exportClip() }
+                    }
+                    .font(.headline)
+                    .foregroundStyle(Palette.charcoal)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Palette.warmHighlight, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .disabled(exporting)
+                    .opacity(exporting ? 0.58 : 1)
+                    .accessibilityIdentifier("saveCrop")
                 }
 
-                Button(exporting ? "Saving…" : "Use this 30 seconds") {
-                    Task { await exportClip() }
-                }
-                .disabled(exporting)
-                .accessibilityIdentifier("saveCrop")
-
-                if let message {
+                if let message, duration >= clipLength {
                     Text(message).foregroundStyle(Palette.ivoryMuted)
                 }
                 Spacer()
@@ -73,6 +110,7 @@ struct ClipCropView: View {
             .padding(22)
             .background(Palette.charcoal.ignoresSafeArea())
             .navigationTitle("Choose 30 seconds")
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -85,51 +123,74 @@ struct ClipCropView: View {
 
     private var waveform: some View {
         GeometryReader { geo in
-            waveformCanvas(width: geo.size.width, height: geo.size.height, zoomed: false)
+            let width = geo.size.width
+            let height = geo.size.height
+            let maxStart = max(0, duration - clipLength)
+            let selectionWidth = min(width, max(26, width * CGFloat(clipLength / max(duration, clipLength))))
+            let availableWidth = max(0, width - selectionWidth)
+            let selectionX = maxStart > 0 ? availableWidth * CGFloat(windowStart / maxStart) : 0
+
+            ZStack(alignment: .leading) {
+                Canvas { context, size in
+                    let count = max(samples.count, 1)
+                    let slotWidth = size.width / CGFloat(count)
+                    for index in samples.indices {
+                        let barHeight = max(7, samples[index] * (size.height - 20))
+                        let rect = CGRect(
+                            x: CGFloat(index) * slotWidth + slotWidth * 0.24,
+                            y: (size.height - barHeight) / 2,
+                            width: max(1.5, slotWidth * 0.52),
+                            height: barHeight
+                        )
+                        context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(Palette.ivory.opacity(0.68)))
+                    }
+                }
+                .padding(.horizontal, 8)
+
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Palette.warmHighlight.opacity(0.20))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(Palette.warmHighlight, lineWidth: 2)
+                    }
+                    .frame(width: selectionWidth, height: height - 10)
+                    .offset(x: selectionX)
+                    .allowsHitTesting(false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { point in
+                guard maxStart > 0 else { return }
+                setStart(Double(min(1, max(0, point.x / max(width, 1)))) * maxStart)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Song waveform. Tap to set the clip start.")
+            .accessibilityValue("\(stamp(windowStart)) to \(stamp(min(duration, windowStart + clipLength)))")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: nudge(1)
+                case .decrement: nudge(-1)
+                @unknown default: break
+                }
+            }
         }
-        .padding(8)
-        .background(Palette.charcoalSoft)
+        .padding(7)
+        .background(Palette.charcoalSoft.opacity(0.88))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var magnifiedStrip: some View {
-        GeometryReader { geo in
-            waveformCanvas(width: geo.size.width, height: geo.size.height, zoomed: true)
+    private func nudgeButton(_ title: String, accessibilityLabel: String, delta: Double) -> some View {
+        Button { nudge(delta) } label: {
+            Text(title)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(Palette.ivory)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .padding(6)
-        .background(Palette.charcoalSoft)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func waveformCanvas(width: CGFloat, height: CGFloat, zoomed: Bool) -> some View {
-        let visibleDuration = zoomed ? max(clipLength, duration / Double(zoom)) : duration
-        let visibleStart = zoomed ? min(max(0, windowStart - (visibleDuration - clipLength) / 2), max(0, duration - visibleDuration)) : 0
-        let windowWidth = visibleDuration > 0 ? width * CGFloat(min(clipLength, visibleDuration) / visibleDuration) : width
-        let maxStart = max(0, duration - clipLength)
-        let x = visibleDuration > 0 ? CGFloat((windowStart - visibleStart) / visibleDuration) * width : 0
-        return ZStack(alignment: .leading) {
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(samples.indices, id: \.self) { index in
-                    Capsule()
-                        .fill(Palette.ivory.opacity(0.75))
-                        .frame(width: 3, height: max(8, samples[index] * (height - 16)))
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Palette.warmHighlight, lineWidth: 3)
-                .background(Palette.warmHighlight.opacity(0.12))
-                .frame(width: windowWidth)
-                .offset(x: min(max(0, x), max(0, width - windowWidth)))
-                .gesture(
-                    DragGesture()
-                        .onChanged { value in
-                            guard maxStart > 0 else { return }
-                            let next = windowStart + Double(value.translation.width / max(1, width)) * visibleDuration
-                            setStart(next)
-                        }
-                )
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .disabled(duration <= clipLength)
+        .opacity(duration <= clipLength ? 0.42 : 1)
     }
 
     private func load() async {
@@ -141,12 +202,15 @@ struct ClipCropView: View {
             message = "That file could not be read. Use mp3, m4a, wav, or aiff."
             return
         }
-        if loaded < clipLength {
+        // AAC priming can make an encoded 30-second file report about 29.975s.
+        // Treat that codec padding as the intended full 30-second clip.
+        if loaded < clipLength - 0.05 {
             duration = loaded
             message = "This song is shorter than 30 seconds. Choose a longer file."
             return
         }
-        duration = loaded
+        duration = max(loaded, clipLength)
+        message = nil
         samples = await waveformSamples(asset: asset)
     }
 

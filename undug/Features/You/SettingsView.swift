@@ -11,139 +11,136 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Make undug yours")
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(Palette.ivory)
-                        Text("Manage your profile, discovery, and account from one place.")
+                        Text("Your listening, discovery, and account.")
                             .font(.subheadline)
-                            .foregroundStyle(Palette.sand)
+                            .foregroundStyle(Palette.ivoryMuted)
                     }
-                    .padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 2)
 
-                Section {
-                    if let user = model.currentUser {
-                        settingsRow("Email", value: user.email)
-                        settingsRow("Username", value: "@\(user.username)")
-                    }
-                    Button {
-                        showEditProfile = true
-                    } label: {
-                        Label("Edit profile", systemImage: "person.crop.circle")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("ACCOUNT")
-                }
-
-                Section {
-                    NavigationLink {
-                        TasteSettingsView()
-                    } label: {
-                        Label("Favorite genres", systemImage: "waveform")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                    Toggle("Learn from listening", isOn: Binding(
-                        get: { model.profile.behavioralPersonalizationEnabled },
-                        set: { model.setPersonalization($0) }
-                    ))
-                    .tint(Palette.chartreuse)
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("DISCOVERY")
-                }
-
-                Section {
-                    Toggle("Crate reminders", isOn: Binding(
-                        get: { model.notificationsEnabled },
-                        set: { model.setNotificationsEnabled($0) }
-                    ))
-                    .tint(Palette.chartreuse)
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("NOTIFICATIONS")
-                }
-
-                Section {
-                    NavigationLink {
-                        BlockedArtistsSettingsView()
-                    } label: {
-                        Label("Blocked artists", systemImage: "hand.raised")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("PRIVACY & SAFETY")
-                }
-
-                Section {
-                    NavigationLink {
-                        LegalDocumentView(kind: .privacy)
-                    } label: {
-                        Label("Privacy policy", systemImage: "hand.raised.fill")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                    NavigationLink {
-                        LegalDocumentView(kind: .terms)
-                    } label: {
-                        Label("Terms of use", systemImage: "doc.text")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                    NavigationLink {
-                        SupportView()
-                    } label: {
-                        Label("Support", systemImage: "questionmark.circle")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                    settingsRow("Version", value: "0.1.0")
-                        .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("ABOUT")
-                }
-
-                #if DEBUG
-                Section {
-                    NavigationLink("Developer") { DeveloperSettingsView() }
-                        .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("DEVELOPER")
-                }
-                #endif
-
-                Section {
-                    Button {
-                        model.logOut()
-                        dismiss()
-                    } label: {
-                        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            if deletingAccount { ProgressView().tint(.red) }
-                            Text(deletingAccount ? "Deleting account…" : "Delete account")
+                    settingsGroup("ACCOUNT") {
+                        VStack(spacing: 0) {
+                            if let user = model.currentUser {
+                                settingsValueRow("Email", value: user.email, icon: "envelope")
+                                settingsDivider
+                                settingsValueRow("Username", value: "@\(user.username)", icon: "at")
+                                settingsDivider
+                            }
+                            settingsActionRow("Edit profile", icon: "person.crop.circle") {
+                                showEditProfile = true
+                            }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .disabled(deletingAccount)
-                    .listRowBackground(Palette.charcoalSoft.opacity(0.82))
-                } header: {
-                    sectionHeader("ACCOUNT ACTIONS")
+
+                    settingsGroup("DISCOVERY") {
+                        VStack(spacing: 0) {
+                            settingsNavigationRow("Favorite genres", icon: "waveform", subtitle: "Shape the artists in your crate") {
+                                TasteSettingsView()
+                            }
+                            settingsDivider
+                            settingsToggleRow(
+                                "Learn from listening",
+                                subtitle: "Use your skips and saves to tune picks",
+                                icon: "sparkles",
+                                isOn: Binding(
+                                    get: { model.profile.behavioralPersonalizationEnabled },
+                                    set: { model.setPersonalization($0) }
+                                )
+                            )
+                        }
+                    }
+
+                    settingsGroup("NOTIFICATIONS") {
+                        settingsToggleRow(
+                            "Crate reminders",
+                            subtitle: "A nudge when your daily crate is ready",
+                            icon: "bell",
+                            isOn: Binding(
+                                get: { model.notificationsEnabled },
+                                set: { model.setNotificationsEnabled($0) }
+                            )
+                        )
+                    }
+
+                    settingsGroup("PRIVACY & SAFETY") {
+                        settingsNavigationRow("Blocked artists", icon: "hand.raised", subtitle: "Manage artists hidden from your feed") {
+                            BlockedArtistsSettingsView()
+                        }
+                    }
+
+                    settingsGroup("ABOUT") {
+                        VStack(spacing: 0) {
+                            settingsNavigationRow("Privacy policy", icon: "hand.raised.fill") {
+                                LegalDocumentView(kind: .privacy)
+                            }
+                            settingsDivider
+                            settingsNavigationRow("Terms of use", icon: "doc.text") {
+                                LegalDocumentView(kind: .terms)
+                            }
+                            settingsDivider
+                            settingsNavigationRow("Support", icon: "questionmark.circle") {
+                                SupportView()
+                            }
+                            settingsDivider
+                            settingsValueRow("Version", value: "0.1.0", icon: "info.circle")
+                        }
+                    }
+
+                    #if DEBUG
+                    settingsGroup("DEVELOPER") {
+                        settingsNavigationRow("Developer", icon: "wrench.and.screwdriver") {
+                            DeveloperSettingsView()
+                        }
+                    }
+                    #endif
+
+                    settingsGroup("ACCOUNT ACTIONS") {
+                        VStack(spacing: 0) {
+                            settingsActionRow("Sign out", icon: "rectangle.portrait.and.arrow.right") {
+                                model.logOut()
+                                dismiss()
+                            }
+                            settingsDivider
+                            Button(role: .destructive) {
+                                confirmDelete = true
+                            } label: {
+                                HStack(spacing: 12) {
+                                    settingsIcon("trash", color: Color(red: 0.94, green: 0.38, blue: 0.34))
+                                    Text(deletingAccount ? "Deleting account…" : "Delete account")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(Color(red: 1, green: 0.48, blue: 0.43))
+                                    Spacer()
+                                    if deletingAccount { ProgressView().tint(.red) }
+                                }
+                                .frame(minHeight: 52)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(deletingAccount)
+                        }
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .listRowSeparatorTint(Palette.moss.opacity(0.48))
             .background { UndugBackground() }
             .foregroundStyle(Palette.ivory)
             .tint(Palette.warmHighlight)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.warmHighlight)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
             .confirmationDialog("Delete this account?", isPresented: $confirmDelete) {
                 Button("Delete account", role: .destructive) {
                     Task {
@@ -176,21 +173,139 @@ struct SettingsView: View {
         .accessibilityIdentifier("settingsScreen")
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.bold))
-            .tracking(1.2)
-            .foregroundStyle(Palette.sand)
+    private var settingsDivider: some View {
+        Rectangle()
+            .fill(Palette.sage.opacity(0.18))
+            .frame(height: 1)
+            .padding(.leading, 50)
     }
 
-    private func settingsRow(_ title: String, value: String) -> some View {
-        HStack {
+    private func settingsGroup<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-            Spacer()
-            Text(value)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .font(.caption.weight(.bold))
+                .tracking(1.1)
+                .foregroundStyle(Palette.sand)
+            content()
+                .padding(.horizontal, 12)
+                .background(Palette.charcoalSoft.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
+    }
+
+    private func settingsIcon(_ name: String, color: Color = Palette.sand) -> some View {
+        Image(systemName: name)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .frame(width: 36, height: 36)
+            .background(Palette.moss.opacity(0.34), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private func settingsValueRow(_ title: String, value: String, icon: String) -> some View {
+        HStack(spacing: 12) {
+            settingsIcon(icon)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(Palette.ivoryMuted)
+                Text(value)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Palette.ivory)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 58)
+    }
+
+    private func settingsActionRow(
+        _ title: String,
+        icon: String,
+        subtitle: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                settingsIcon(icon)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Palette.ivory)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Palette.ivoryMuted.opacity(0.7))
+            }
+            .frame(minHeight: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingsNavigationRow<Destination: View>(
+        _ title: String,
+        icon: String,
+        subtitle: String? = nil,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                settingsIcon(icon)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Palette.ivory)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Palette.ivoryMuted)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Palette.ivoryMuted.opacity(0.7))
+            }
+            .frame(minHeight: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingsToggleRow(
+        _ title: String,
+        subtitle: String,
+        icon: String,
+        isOn: Binding<Bool>
+    ) -> some View {
+        HStack(spacing: 12) {
+            settingsIcon(icon)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Palette.ivory)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(Palette.ivoryMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .tint(Palette.chartreuse)
+        }
+        .frame(minHeight: 64)
     }
 }
 

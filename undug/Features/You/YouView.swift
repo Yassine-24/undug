@@ -3,7 +3,7 @@ import SwiftUI
 struct YouView: View {
     @Environment(AppModel.self) private var model
     @State private var artistToOpen: Artist?
-    @State private var showSettings = false
+    @State private var showSettings = ProcessInfo.processInfo.arguments.contains("-undugShowSettings")
     @State private var showEditProfile = false
     @State private var showAllFavorites = false
     @State private var showAllDug = false
@@ -18,31 +18,35 @@ struct YouView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 26) {
                     header
                     statsRow
                     favoriteArtistsCard
                     tasteCard
                     if !model.mostDugArtists.isEmpty { mostDugCard }
                     followingCard
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Label("Settings", systemImage: "slider.horizontal.3")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(Palette.charcoalSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .foregroundStyle(Palette.warmHighlight)
-                    }
-                    .buttonStyle(.plain)
-                        .accessibilityIdentifier("openSettings")
                 }
                 .padding(20)
                 .padding(.bottom, 24)
             }
             .background { UndugBackground() }
             .navigationTitle("You")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Palette.ivory)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("openSettings")
+                }
+            }
             .sheet(item: $artistToOpen) { artist in
                 NavigationStack { ArtistProfileView(artist: artist) }
             }
@@ -102,11 +106,21 @@ struct YouView: View {
     }
 
     private var statsRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 0) {
             statCard("Streak", value: "\(model.diggingStreak)")
+            statDivider
             statCard("Dug", value: "\(model.saved.count)")
+            statDivider
             statCard("Crates", value: "\(model.crateHistory.count)")
         }
+        .padding(.vertical, 8)
+        .background(Palette.charcoalSoft.opacity(0.52), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var statDivider: some View {
+        Rectangle()
+            .fill(Palette.sage.opacity(0.2))
+            .frame(width: 1, height: 32)
     }
 
     private func statCard(_ title: String, value: String) -> some View {
@@ -118,9 +132,7 @@ struct YouView: View {
                 .font(.caption)
                 .foregroundStyle(Palette.ivoryMuted)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .undugGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), glow: 0.35)
+        .frame(maxWidth: .infinity, minHeight: 52)
     }
 
     private var favoriteArtistsCard: some View {
@@ -160,8 +172,7 @@ struct YouView: View {
                 .contentMargins(.trailing, 4, for: .scrollContent)
             }
         }
-        .padding(16)
-        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.42)
+        .padding(.top, 2)
     }
 
     private func favoriteArtistTile(_ artist: Artist) -> some View {
@@ -228,8 +239,7 @@ struct YouView: View {
                 }
             }
         }
-        .padding(16)
-        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
+        .padding(.top, 2)
     }
 
     private var mostDugCard: some View {
@@ -256,8 +266,7 @@ struct YouView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(16)
-        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.28)
+        .padding(.top, 2)
     }
 
     private var followingCard: some View {
@@ -284,8 +293,7 @@ struct YouView: View {
                 }
             }
         }
-        .padding(16)
-        .undugGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), glow: 0.3)
+        .padding(.top, 2)
     }
 
     private func cardHeader(_ title: String, seeAll: @escaping () -> Void) -> some View {

@@ -1221,7 +1221,7 @@ final class AppModel {
             catalogService.reloadFromDisk()
             catalog = (try? catalogService.loadCatalog()) ?? catalog
         }
-        let demoArgs = ["-undugDemoListener", "-undugStudio", "-undugSkipCrateOpen", "-undugShowYou", "-undugSeedSaved", "-undugCropDemo", "-undugCoverStack", "-undugPhotoFit", "-undugReleaseCard", "-undugShowRecap", "-undugLastRecord", "-undugMidSwipe", "-undugForceCrateOpen"]
+        let demoArgs = ["-undugDemoListener", "-undugStudio", "-undugSkipCrateOpen", "-undugShowYou", "-undugShowSettings", "-undugPostSongFlow", "-undugSeedSaved", "-undugCropDemo", "-undugCoverStack", "-undugPhotoFit", "-undugReleaseCard", "-undugShowRecap", "-undugLastRecord", "-undugMidSwipe", "-undugForceCrateOpen"]
         if args.contains(where: { demoArgs.contains($0) }) {
             signedIn = true
         }

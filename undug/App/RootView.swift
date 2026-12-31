@@ -32,6 +32,7 @@ struct RootView: View {
             }
         }
         .tint(Palette.warmHighlight)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.handleForeground()
